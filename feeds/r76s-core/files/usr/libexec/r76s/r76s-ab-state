@@ -1,0 +1,163 @@
+#!/bin/sh
+# Durable A/B state with two independently verifiable records.
+# No LBA is stored here: geometry is identified by signed geometry_id and
+# PARTUUIDs. Writes are fail-closed and use temp+sync+rename.
+set -eu
+umask 077
+
+STATE_DIR="${R76S_AB_STATE_DIR:-/etc/r76s/ab-state}"
+ZERO_SHA=0000000000000000000000000000000000000000000000000000000000000000
+
+fail() { echo "r76s-ab-state: $*" >&2; exit 1; }
+durable_sync() { [ "${R76S_AB_TEST_MODE:-0}" = 1 ] || sync; }
+valid_slot() { [ "$1" = a ] || [ "$1" = b ]; }
+valid_pending() { [ "$1" = none ] || valid_slot "$1"; }
+valid_int() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; }
+valid_sha() { printf '%s' "$1" | grep -Eq '^[0-9a-fA-F]{64}$'; }
+
+value() {
+    key="$1"; file="$2"
+    awk -F= -v k="$key" '$1 == k { print substr($0, index($0, "=") + 1); exit }' "$file"
+}
+
+record_digest() { sed '$d' "$1" | sha256sum | awk '{print $1}'; }
+
+valid_record() {
+    file="$1"
+    [ -s "$file" ] || return 1
+    digest_line="$(tail -n 1 "$file")"
+    digest="${digest_line#record_sha256=}"
+    [ "$digest_line" != "$digest" ] || return 1
+    valid_sha "$digest" || return 1
+    [ "$digest" = "$(record_digest "$file")" ] || return 1
+
+    schema="$(value schema "$file")"
+    generation="$(value generation "$file")"
+    active="$(value active_slot "$file")"
+    last_good="$(value last_good_slot "$file")"
+    pending="$(value pending_slot "$file")"
+    attempts="$(value attempts "$file")"
+    bootlimit="$(value bootlimit "$file")"
+    phase="$(value phase "$file")"
+    geometry="$(value geometry_id "$file")"
+    version="$(value target_version "$file")"
+    kernel_sha="$(value kernel_sha256 "$file")"
+    rootfs_sha="$(value rootfs_sha256 "$file")"
+    [ "$schema" = 1 ] || return 1
+    valid_int "$generation" && [ "$generation" -ge 1 ] || return 1
+    valid_slot "$active" || return 1
+    valid_slot "$last_good" || return 1
+    valid_pending "$pending" || return 1
+    valid_int "$attempts" || return 1
+    valid_int "$bootlimit" && [ "$bootlimit" -ge 1 ] || return 1
+    [ "$attempts" -le "$bootlimit" ] || return 1
+    case "$phase" in idle|written|pending|health_passed|confirmed|rolled_back) ;; *) return 1 ;; esac
+    [ -n "$geometry" ] && [ "$geometry" != UNVERIFIED ] || return 1
+    [ -n "$version" ] || return 1
+    valid_sha "$kernel_sha" || return 1
+    valid_sha "$rootfs_sha" || return 1
+    [ "$pending" = none ] || [ "$pending" != "$active" ] || return 1
+}
+
+best_record() {
+    best_file=""
+    best_generation=0
+    for file in "$STATE_DIR/record-a" "$STATE_DIR/record-b"; do
+        valid_record "$file" 2>/dev/null || continue
+        generation="$(value generation "$file")"
+        if [ -z "$best_file" ] || [ "$generation" -gt "$best_generation" ]; then
+            best_file="$file"
+            best_generation="$generation"
+        fi
+    done
+    [ -n "$best_file" ] || return 1
+    printf '%s\n' "$best_file"
+}
+
+current_file() { best_record || fail 'no valid A/B state record'; }
+current_value() { value "$1" "$(current_file)"; }
+
+write_record() {
+    active="$1"; last_good="$2"; pending="$3"; attempts="$4"; phase="$5"
+    geometry="$6"; version="$7"; kernel_sha="$8"; rootfs_sha="$9"; reason="${10}"; bootlimit="${11:-3}"
+    valid_slot "$active" || fail 'active slot must be a or b'
+    valid_slot "$last_good" || fail 'last-good slot must be a or b'
+    valid_pending "$pending" || fail 'pending slot must be none, a or b'
+    valid_int "$attempts" && [ "$attempts" -ge 0 ] || fail 'attempts must be an integer'
+    valid_int "$bootlimit" && [ "$bootlimit" -ge 1 ] || fail 'bootlimit must be positive'
+    [ "$attempts" -le "$bootlimit" ] || fail 'attempts exceeds bootlimit'
+    [ "$pending" = none ] || [ "$pending" != "$active" ] || fail 'pending slot cannot equal active slot'
+    [ -n "$geometry" ] && [ "$geometry" != UNVERIFIED ] || fail 'geometry_id is not verified'
+    [ -n "$version" ] || fail 'target version is empty'
+    valid_sha "$kernel_sha" || fail 'kernel sha256 is invalid'
+    valid_sha "$rootfs_sha" || fail 'rootfs sha256 is invalid'
+
+    mkdir -p "$STATE_DIR"
+    old_generation=0
+    old_file=""
+    if old_file="$(best_record 2>/dev/null)"; then old_generation="$(value generation "$old_file")"; fi
+    generation=$((old_generation + 1))
+    target="$STATE_DIR/record-a"
+    if [ -s "$STATE_DIR/record-a" ] && [ -s "$STATE_DIR/record-b" ]; then
+        if (valid_record "$STATE_DIR/record-a") && (valid_record "$STATE_DIR/record-b"); then
+            if [ "$(value generation "$STATE_DIR/record-a")" -le "$(value generation "$STATE_DIR/record-b")" ]; then target="$STATE_DIR/record-a"; else target="$STATE_DIR/record-b"; fi
+        elif (valid_record "$STATE_DIR/record-b"); then target="$STATE_DIR/record-a"
+        fi
+    elif (valid_record "$STATE_DIR/record-a" 2>/dev/null); then target="$STATE_DIR/record-b"; fi
+
+    tmp="$target.tmp.$$"
+    cat > "$tmp" <<EOF_STATE
+schema=1
+generation=$generation
+active_slot=$active
+last_good_slot=$last_good
+pending_slot=$pending
+attempts=$attempts
+bootlimit=$bootlimit
+phase=$phase
+geometry_id=$geometry
+target_version=$version
+kernel_sha256=$kernel_sha
+rootfs_sha256=$rootfs_sha
+rollback_reason=$reason
+EOF_STATE
+    digest="$(sha256sum "$tmp" | awk '{print $1}')"
+    printf 'record_sha256=%s\n' "$digest" >> "$tmp"
+    durable_sync
+    mv -f "$tmp" "$target"
+    chmod 600 "$target"
+    durable_sync
+    valid_record "$target" || fail 'new state record failed self-verification'
+    printf '%s\n' "$generation"
+}
+
+case "${1:-}" in
+    init)
+        if best_record >/dev/null 2>&1; then cat "$(current_file)"; else write_record a a none 0 idle "${2:-UNVERIFIED}" "${3:-R76S-V2.0.3}" "$ZERO_SHA" "$ZERO_SHA" none "${4:-3}" >/dev/null; cat "$(current_file)"; fi
+        ;;
+    status) cat "$(current_file)" ;;
+    get)
+        [ -n "${2:-}" ] || fail 'usage: get KEY'
+        current_value "$2"
+        ;;
+    commit)
+        [ "$#" -ge 11 ] || fail 'usage: commit ACTIVE LAST_GOOD PENDING ATTEMPTS PHASE GEOMETRY VERSION KERNEL_SHA ROOTFS_SHA REASON [BOOTLIMIT]'
+        write_record "$2" "$3" "$4" "$5" "$6" "$7" "$8" "$9" "${10}" "${11}" "${12:-3}"
+        ;;
+    pending)
+        [ "$#" -ge 6 ] || fail 'usage: pending SLOT GEOMETRY VERSION KERNEL_SHA ROOTFS_SHA'
+        file="$(current_file)"
+        write_record "$(value active_slot "$file")" "$(value last_good_slot "$file")" "$2" 0 pending "$3" "$4" "$5" "$6" none "$(value bootlimit "$file")"
+        ;;
+    confirm)
+        [ "$#" -ge 2 ] || fail 'usage: confirm SLOT'
+        file="$(current_file)"
+        [ "$(value pending_slot "$file")" = "$2" ] || fail 'slot is not pending'
+        write_record "$2" "$2" none 0 confirmed "$(value geometry_id "$file")" "$(value target_version "$file")" "$(value kernel_sha256 "$file")" "$(value rootfs_sha256 "$file")" none "$(value bootlimit "$file")"
+        ;;
+    rollback)
+        file="$(current_file)"
+        write_record "$(value last_good_slot "$file")" "$(value last_good_slot "$file")" none 0 rolled_back "$(value geometry_id "$file")" "$(value target_version "$file")" "$(value kernel_sha256 "$file")" "$(value rootfs_sha256 "$file")" "${2:-unknown}" "$(value bootlimit "$file")"
+        ;;
+    *) fail 'usage: init|status|get|commit|pending|confirm|rollback' ;;
+esac

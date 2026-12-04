@@ -1,0 +1,85 @@
+#!/bin/sh
+# A/B OTA transaction controller. Default is verify-only; writes require an
+# explicit gate and a verified geometry/PARTUUID mapping. No LBA is accepted.
+set -eu
+umask 077
+HERE=$(cd -- "$(dirname -- "$0")" && pwd)
+STATE="$HERE/r76s-ab-state"
+UBOOT="$HERE/r76s-ab-uboot"
+VERIFY="$HERE/r76s-ab-verify"
+STATE_DIR="${R76S_AB_STATE_DIR:-/etc/r76s/ab-state}"
+
+fail() { echo "r76s-ab-ota: $*" >&2; exit 1; }
+manifest_key() { awk -F= -v k="$1" '$1 == k { print substr($0, index($0, "=") + 1); exit }' "$2"; }
+resolve_part() {
+    uuid="$1"
+    if [ -n "${R76S_AB_TEST_PARTITION_DIR:-}" ]; then printf '%s/%s\n' "$R76S_AB_TEST_PARTITION_DIR" "$uuid"; else printf '/dev/disk/by-partuuid/%s\n' "$uuid"; fi
+}
+check_partition() {
+    path="$1"
+    if [ "${R76S_AB_TEST_MODE:-0}" = 1 ]; then [ -f "$path" ] || fail "test partition missing: $path"; else [ -b "$path" ] || fail "not a block partition: $path"; fi
+}
+readback_hash() {
+    device="$1"; size="$2"; out="$3"
+    blocks=$(( (size + 4194303) / 4194304 ))
+    dd if="$device" of="$out" bs=4194304 count="$blocks" conv=sync,noerror 2>/dev/null
+    if command -v truncate >/dev/null 2>&1; then truncate -s "$size" "$out"; fi
+    sha256sum "$out" | awk '{print $1}'
+}
+write_payload() { dd if="$1" of="$2" bs=4194304 conv=fsync 2>/dev/null; }
+failpoint() {
+    [ "${R76S_AB_TEST_MODE:-0}" = 1 ] || return 0
+    [ "${R76S_AB_FAILPOINT:-}" = "$1" ] || return 0
+    echo "R76S_AB_INJECTED_FAILURE=$1" >&2
+    exit 99
+}
+
+stage() {
+    [ "$#" = 4 ] || fail 'usage: stage MANIFEST SIGNATURE KERNEL ROOTFS'
+    manifest="$1"; signature="$2"; kernel="$3"; rootfs="$4"
+    ab_enabled="${R76S_AB_ENABLED:-$(uci -q get r76s_ab.global.enabled 2>/dev/null || echo 0)}"
+    [ "$ab_enabled" = 1 ] || fail 'A/B manager is disabled'
+    if [ "${R76S_AB_TEST_MODE:-0}" != 1 ]; then mountpoint -q "$STATE_DIR" || fail 'state directory is not a mounted independent state partition'; fi
+    active="$($STATE get active_slot)"; last_good="$($STATE get last_good_slot)"; pending="$($STATE get pending_slot)"
+    [ "$pending" = none ] || fail 'an A/B transaction is already pending'
+    "$VERIFY" "$manifest" "$signature" "$kernel" "$rootfs" >/tmp/r76s-ab-verify.out
+    target_slot="$(manifest_key target_slot "$manifest")"
+    geometry="$(manifest_key geometry_id "$manifest")"
+    version="$(manifest_key version "$manifest")"
+    kernel_uuid="$(manifest_key kernel_partuuid "$manifest")"
+    rootfs_uuid="$(manifest_key rootfs_partuuid "$manifest")"
+    [ "$target_slot" != "$active" ] || fail 'target slot is the active slot'
+    case "$target_slot" in a|b) ;; *) fail 'invalid target slot' ;; esac
+    [ "$last_good" = "$active" ] || fail 'state last-good and active slot disagree'
+    current_root="${R76S_AB_CURRENT_ROOTFS_PARTUUID:-}"
+    if [ -z "$current_root" ] && [ -r /proc/cmdline ]; then current_root="$(sed -n 's/.*root=PARTUUID=\([^ ]*\).*/\1/p' /proc/cmdline)"; fi
+    [ "$rootfs_uuid" != "$current_root" ] || fail 'target rootfs PARTUUID equals current rootfs'
+    kdev="$(resolve_part "$kernel_uuid")"; rdev="$(resolve_part "$rootfs_uuid")"
+    check_partition "$kdev"; check_partition "$rdev"
+    if [ "${R76S_AB_ENABLE_WRITE:-0}" != 1 ]; then
+        printf 'R76S_AB_STAGE=DRY_RUN\nTARGET_SLOT=%s\nGEOMETRY_ID=%s\n' "$target_slot" "$geometry"
+        return 0
+    fi
+    [ "${R76S_AB_NONPRODUCTION_APPROVED:-0}" = 1 ] || fail 'write gate requires explicit non-production approval'
+    bootlimit="$($STATE get bootlimit)"
+    kernel_sha="$(manifest_key kernel_sha256 "$manifest")"; rootfs_sha="$(manifest_key rootfs_sha256 "$manifest")"
+    "$STATE" commit "$active" "$last_good" "$target_slot" 0 written "$geometry" "$version" "$kernel_sha" "$rootfs_sha" stage "$bootlimit" >/dev/null
+    failpoint after-state-written
+    write_payload "$kernel" "$kdev"
+    [ "$(readback_hash "$kdev" "$(manifest_key kernel_size "$manifest")" "${STATE_DIR}/.kernel-readback.$$" )" = "$kernel_sha" ] || fail 'kernel readback mismatch'
+    failpoint after-kernel
+    write_payload "$rootfs" "$rdev"
+    [ "$(readback_hash "$rdev" "$(manifest_key rootfs_size "$manifest")" "${STATE_DIR}/.rootfs-readback.$$" )" = "$rootfs_sha" ] || fail 'rootfs readback mismatch'
+    failpoint after-rootfs
+    rm -f "${STATE_DIR}/.kernel-readback.$$" "${STATE_DIR}/.rootfs-readback.$$"
+    "$UBOOT" set-pending "$target_slot" "$version" "$geometry"
+    failpoint after-uboot-pending
+    "$STATE" commit "$active" "$last_good" "$target_slot" 0 pending "$geometry" "$version" "$kernel_sha" "$rootfs_sha" stage "$bootlimit" >/dev/null
+    printf 'R76S_AB_STAGE=PASS\nTARGET_SLOT=%s\nGEOMETRY_ID=%s\n' "$target_slot" "$geometry"
+}
+
+case "${1:-}" in
+    stage) shift; stage "$@" ;;
+    status) "$STATE" status ;;
+    *) fail 'usage: stage|status' ;;
+esac

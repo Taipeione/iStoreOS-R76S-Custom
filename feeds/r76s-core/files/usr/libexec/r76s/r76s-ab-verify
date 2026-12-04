@@ -1,0 +1,44 @@
+#!/bin/sh
+# Verify a signed key=value manifest and both payloads before any write.
+set -eu
+umask 077
+
+fail() { echo "r76s-ab-verify: $*" >&2; exit 1; }
+[ "$#" = 4 ] || fail 'usage: MANIFEST SIGNATURE KERNEL ROOTFS'
+MANIFEST="$1"; SIGNATURE="$2"; KERNEL="$3"; ROOTFS="$4"
+PUBLIC_KEY="${R76S_AB_PUBLIC_KEY:-/usr/share/r76s/ota-public.pem}"
+[ -s "$MANIFEST" ] || fail 'manifest missing'
+[ -s "$SIGNATURE" ] || fail 'signature missing'
+[ -s "$PUBLIC_KEY" ] || fail 'public key missing'
+[ -s "$KERNEL" ] || fail 'kernel payload missing'
+[ -s "$ROOTFS" ] || fail 'rootfs payload missing'
+
+openssl dgst -sha256 -verify "$PUBLIC_KEY" -signature "$SIGNATURE" "$MANIFEST" >/dev/null 2>&1 || fail 'manifest signature invalid'
+
+key() {
+    name="$1"
+    awk -F= -v k="$name" '$1 == k { n++; v=substr($0, index($0, "=") + 1) } END { if (n != 1) exit 1; print v }' "$MANIFEST"
+}
+require() { key "$1" || fail "manifest key missing or duplicated: $1"; }
+hex64() { printf '%s' "$1" | grep -Eq '^[0-9a-fA-F]{64}$'; }
+dec() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; }
+
+for name in schema target device soc openwrt version geometry_id target_slot files kernel_partuuid rootfs_partuuid kernel_sha256 rootfs_sha256 kernel_size rootfs_size migration_schema; do require "$name" >/dev/null; done
+[ "$(key schema)" = 1 ] || fail 'unsupported manifest schema'
+[ "$(key target)" = rockchip/armv8 ] || fail 'target mismatch'
+[ "$(key device)" = friendlyarm_nanopi-r76s ] || fail 'device mismatch'
+[ "$(key soc)" = rk3576 ] || fail 'SoC mismatch'
+[ "$(key openwrt)" = 25.12.6 ] || fail 'OpenWrt version mismatch'
+case "$(key target_slot)" in a|b) ;; *) fail 'target_slot must be a or b' ;; esac
+[ "$(key files)" = 'kernel,rootfs' ] || fail 'manifest does not cover kernel and rootfs'
+[ "$(key geometry_id)" != UNVERIFIED ] || fail 'unverified geometry'
+case "$(key geometry_id)" in CANDIDATE-*) fail 'candidate geometry is not allowed' ;; esac
+printf '%s\n' "$(key kernel_partuuid)" | grep -Eq '^[0-9a-fA-F-]{8,}$' || fail 'kernel PARTUUID invalid'
+printf '%s\n' "$(key rootfs_partuuid)" | grep -Eq '^[0-9a-fA-F-]{8,}$' || fail 'rootfs PARTUUID invalid'
+hex64 "$(key kernel_sha256)" || fail 'kernel SHA256 invalid'
+hex64 "$(key rootfs_sha256)" || fail 'rootfs SHA256 invalid'
+dec "$(key kernel_size)" && [ "$(key kernel_size)" = "$(wc -c < "$KERNEL" | tr -d ' ')" ] || fail 'kernel size mismatch'
+dec "$(key rootfs_size)" && [ "$(key rootfs_size)" = "$(wc -c < "$ROOTFS" | tr -d ' ')" ] || fail 'rootfs size mismatch'
+[ "$(sha256sum "$KERNEL" | awk '{print $1}')" = "$(key kernel_sha256)" ] || fail 'kernel SHA256 mismatch'
+[ "$(sha256sum "$ROOTFS" | awk '{print $1}')" = "$(key rootfs_sha256)" ] || fail 'rootfs SHA256 mismatch'
+printf 'R76S_AB_VERIFY=PASS\nTARGET_SLOT=%s\nGEOMETRY_ID=%s\n' "$(key target_slot)" "$(key geometry_id)"

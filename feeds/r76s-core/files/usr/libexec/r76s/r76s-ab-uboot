@@ -1,0 +1,84 @@
+#!/bin/sh
+# Narrow U-Boot state adapter. Production requires a real fw_printenv/fw_setenv
+# backend; tests may provide R76S_AB_TEST_UBOOT_ENV as a regular file.
+set -eu
+umask 077
+ENV_FILE="${R76S_AB_TEST_UBOOT_ENV:-}"
+
+fail() { echo "r76s-ab-uboot: $*" >&2; exit 1; }
+durable_sync() { [ "${R76S_AB_TEST_MODE:-0}" = 1 ] || sync; }
+allowed() {
+    case "$1" in
+        r76s_active|r76s_last_good|r76s_pending|r76s_attempts|bootcount|r76s_bootlimit|r76s_upgrade_available|r76s_pending_version|r76s_geometry_id|r76s_fail_reason) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+get_var() {
+    key="$1"
+    if [ -n "$ENV_FILE" ]; then
+        [ -f "$ENV_FILE" ] || return 1
+        awk -F= -v k="$key" '$1 == k { print substr($0, index($0, "=") + 1); found=1; exit } END { if (!found) exit 1 }' "$ENV_FILE"
+        return
+    fi
+    command -v fw_printenv >/dev/null 2>&1 || fail 'fw_printenv backend is not installed'
+    value="$(fw_printenv "$key" 2>/dev/null | sed -n 's/^[^=]*=//p')"
+    [ -n "$value" ] || return 1
+    printf '%s\n' "$value"
+}
+
+set_batch() {
+    [ "$#" -gt 0 ] || fail 'empty U-Boot batch'
+    for assignment do
+        key="${assignment%%=*}"
+        allowed "$key" || fail "variable is not in allowlist: $key"
+    done
+    if [ -n "$ENV_FILE" ]; then
+        tmp="$ENV_FILE.tmp.$$"
+        mkdir -p "$(dirname "$ENV_FILE")"
+        [ -f "$ENV_FILE" ] && cp "$ENV_FILE" "$tmp" || : > "$tmp"
+        for assignment do
+            key="${assignment%%=*}"; value="${assignment#*=}"
+            awk -F= -v k="$key" '$1 != k' "$tmp" > "$tmp.next"
+            printf '%s=%s\n' "$key" "$value" >> "$tmp.next"
+            mv -f "$tmp.next" "$tmp"
+        done
+        durable_sync
+        mv -f "$tmp" "$ENV_FILE"
+        durable_sync
+        return 0
+    fi
+    command -v fw_setenv >/dev/null 2>&1 || fail 'fw_setenv backend is not installed'
+    tmp="$(mktemp)"
+    trap 'rm -f "$tmp"' EXIT INT TERM
+    for assignment do printf '%s\n' "$assignment" >> "$tmp"; done
+    fw_setenv -s "$tmp"
+}
+
+case "${1:-}" in
+    get)
+        [ "$#" = 2 ] || fail 'usage: get NAME'
+        allowed "$2" || fail 'variable is not in allowlist'
+        get_var "$2"
+        ;;
+    set)
+        shift
+        set_batch "$@"
+        ;;
+    set-pending)
+        [ "$#" = 4 ] || fail 'usage: set-pending SLOT VERSION GEOMETRY_ID'
+        case "$2" in a|b) ;; *) fail 'invalid pending slot' ;; esac
+        set_batch "r76s_pending=$2" "r76s_attempts=0" "bootcount=0" "r76s_upgrade_available=1" "r76s_pending_version=$3" "r76s_geometry_id=$4" "r76s_fail_reason=none"
+        ;;
+    confirm)
+        [ "$#" = 2 ] || fail 'usage: confirm SLOT'
+        case "$2" in a|b) ;; *) fail 'invalid confirmed slot' ;; esac
+        set_batch "r76s_active=$2" "r76s_last_good=$2" "r76s_pending=none" "r76s_attempts=0" "bootcount=0" "r76s_upgrade_available=0" "r76s_fail_reason=none"
+        ;;
+    rollback)
+        [ "$#" = 3 ] || fail 'usage: rollback LAST_GOOD REASON'
+        case "$2" in a|b) ;; *) fail 'invalid last-good slot' ;; esac
+        set_batch "r76s_active=$2" "r76s_pending=none" "r76s_attempts=0" "bootcount=0" "r76s_upgrade_available=0" "r76s_fail_reason=$3"
+        ;;
+    *) fail 'usage: get|set|set-pending|confirm|rollback' ;;
+esac

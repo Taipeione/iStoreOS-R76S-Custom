@@ -14,6 +14,7 @@ define Build/Compile
 endef
 define Package/r76s-core/conffiles
 /etc/config/r76s
+/etc/config/r76s_ab
 endef
 define Package/r76s-core/install
 	$(CP) ./files/* $(1)/

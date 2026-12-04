@@ -1,0 +1,7 @@
+config ab 'global'
+	option enabled '0'
+	option state_dir '/etc/r76s/ab-state'
+	option geometry_manifest '/usr/share/r76s/r76s-ab-geometry'
+	option public_key '/usr/share/r76s/ota-public.pem'
+	option bootlimit '3'
+	option health_probe '/usr/libexec/r76s/r76s-healthcheck'

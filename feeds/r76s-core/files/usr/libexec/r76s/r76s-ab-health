@@ -1,0 +1,44 @@
+#!/bin/sh
+# First-boot health gate. It never confirms a slot unless all probes pass.
+set -eu
+umask 077
+HERE=$(cd -- "$(dirname -- "$0")" && pwd)
+STATE="$HERE/r76s-ab-state"
+UBOOT="$HERE/r76s-ab-uboot"
+fail() { echo "r76s-ab-health: $*" >&2; exit 1; }
+
+confirm() {
+    slot="$1"
+    [ "$slot" = a ] || [ "$slot" = b ] || fail 'slot must be a or b'
+    pending="$($STATE get pending_slot)"
+    [ "$pending" = "$slot" ] || fail 'requested slot is not pending'
+    uboot_pending="$($UBOOT get r76s_pending 2>/dev/null || true)"
+    [ "$uboot_pending" = "$slot" ] || fail 'U-Boot pending slot does not match state'
+    if [ -n "${R76S_AB_HEALTH_PROBE:-}" ]; then
+        "$R76S_AB_HEALTH_PROBE" || fail 'injected health probe failed'
+    elif [ -x /usr/libexec/r76s/r76s-healthcheck ]; then
+        /usr/libexec/r76s/r76s-healthcheck >/tmp/r76s-ab-health.log 2>&1 || fail 'system health probe failed'
+    else
+        fail 'no health probe is installed'
+    fi
+    geometry="$($STATE get geometry_id)"; version="$($STATE get target_version)"
+    active="$($STATE get active_slot)"; last_good="$($STATE get last_good_slot)"; bootlimit="$($STATE get bootlimit)"
+    "$STATE" commit "$active" "$last_good" "$slot" 0 health_passed "$geometry" "$version" "$($STATE get kernel_sha256)" "$($STATE get rootfs_sha256)" health "$bootlimit" >/dev/null
+    "$UBOOT" confirm "$slot"
+    "$STATE" confirm "$slot" >/dev/null
+    printf 'R76S_AB_HEALTH=PASS\nACTIVE_SLOT=%s\n' "$slot"
+}
+
+rollback() {
+    reason="${1:-health_failed}"
+    last_good="$($STATE get last_good_slot)"
+    "$UBOOT" rollback "$last_good" "$reason"
+    "$STATE" rollback "$reason" >/dev/null
+    printf 'R76S_AB_ROLLBACK=PASS\nLAST_GOOD_SLOT=%s\nREASON=%s\n' "$last_good" "$reason"
+}
+
+case "${1:-}" in
+    confirm) [ "$#" = 2 ] || fail 'usage: confirm SLOT'; confirm "$2" ;;
+    rollback) rollback "${2:-health_failed}" ;;
+    *) fail 'usage: confirm|rollback' ;;
+esac
