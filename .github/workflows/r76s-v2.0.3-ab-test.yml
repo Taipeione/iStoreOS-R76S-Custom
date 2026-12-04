@@ -144,7 +144,7 @@ jobs:
           make defconfig
           if test -f "$GITHUB_WORKSPACE/patches/037-09-v6.18-mmc-sdhci-of-dwcmshc-port-fele-rk3576-taps.patch"; then
             make target/linux/prepare V=s
-            KERNEL_TREE=$(find "$RUNNER_TEMP/openwrt/build_dir/target-aarch64_cortex-a53_musl" \
+            KERNEL_TREE=$(find "$RUNNER_TEMP/openwrt/build_dir/target-aarch64_generic_musl" \
               -type f -path '*/linux-*/drivers/mmc/host/sdhci-of-dwcmshc.c' \
               -print -quit)
             test -n "$KERNEL_TREE"
