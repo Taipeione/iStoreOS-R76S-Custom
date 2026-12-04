@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - codex/r76s-v2.0.3-ab-implementation
+      - codex/r76s-v2.0.3-rk3576-hs400es
 
 permissions:
   contents: read
@@ -100,6 +101,15 @@ jobs:
           git -C "$RUNNER_TEMP/openwrt" fetch --depth 1 origin "$OPENWRT_COMMIT"
           git -C "$RUNNER_TEMP/openwrt" checkout --detach "$OPENWRT_COMMIT"
           cd "$RUNNER_TEMP/openwrt"
+          if test -f "$GITHUB_WORKSPACE/patches/037-09-v6.18-mmc-sdhci-of-dwcmshc-port-fele-rk3576-taps.patch"; then
+            mkdir -p target/linux/rockchip/patches-6.12
+            cp "$GITHUB_WORKSPACE/patches/037-09-v6.18-mmc-sdhci-of-dwcmshc-port-fele-rk3576-taps.patch" \
+              target/linux/rockchip/patches-6.12/
+            echo "RK3576_HS400ES_PATCH=a46078a1b7cc2eceb46a18e2a1d70fa3dc264734"
+            echo "RK3576_HS400ES_PATCH_SHA256=$(sha256sum "$GITHUB_WORKSPACE/patches/037-09-v6.18-mmc-sdhci-of-dwcmshc-port-fele-rk3576-taps.patch" | awk '{print $1}')"
+          else
+            echo "RK3576_HS400ES_PATCH=NOT_INCLUDED"
+          fi
           cp "$GITHUB_WORKSPACE/config/feeds-v2.conf" feeds.conf.default
           export DL_DIR="$RUNNER_TEMP/openwrt-dl"
           export CCACHE_DIR="$HOME/.cache/ccache"
@@ -132,6 +142,15 @@ jobs:
             "$RUNNER_TEMP/r76s-app-rules.json" "$PW1" "$PW2"
           cp "$GITHUB_WORKSPACE/config/R76S-V2.config" .config
           make defconfig
+          if test -f "$GITHUB_WORKSPACE/patches/037-09-v6.18-mmc-sdhci-of-dwcmshc-port-fele-rk3576-taps.patch"; then
+            make target/linux/prepare V=s
+            KERNEL_TREE=$(find "$RUNNER_TEMP/openwrt/build_dir/target-aarch64_cortex-a53_musl" \
+              -type f -path '*/linux-*/drivers/mmc/host/sdhci-of-dwcmshc.c' \
+              -print -quit)
+            test -n "$KERNEL_TREE"
+            grep -q 'dwcmshc_rk3576_set_clock' "$KERNEL_TREE"
+            grep -q 'DWCMSHC_RK3576_HS400_TX_TAP' "$KERNEL_TREE"
+          fi
           make -j"$R76S_JOBS" V=s
           IMAGE_DIR="bin/targets/rockchip/armv8"
           find "$IMAGE_DIR" -maxdepth 1 -type f \( -name '*nanopi-r76s*' -o -name '*friendlyarm*' \) -exec cp -a {} "$OUT/" \;
@@ -141,13 +160,15 @@ jobs:
           cp "$GITHUB_WORKSPACE/docs/R76S-V2.0.3-AB-BOOTCHAIN-DESIGN.md" "$OUT/AB-BOOTCHAIN-DESIGN.md"
           cp "$GITHUB_WORKSPACE/docs/R76S-V2.0.3-AB-POWERLOSS-TESTPLAN.md" "$OUT/AB-POWERLOSS-TESTPLAN.md"
           cp "$GITHUB_WORKSPACE/docs/R76S-V2.0.3-AB-RECOVERY-TESTPLAN.md" "$OUT/AB-RECOVERY-TESTPLAN.md"
+          cp "$GITHUB_WORKSPACE/docs/R76S-V2.0.3-RK3576-HS400ES-TESTPLAN.md" "$OUT/RK3576-HS400ES-TESTPLAN.md"
           python3 "$GITHUB_WORKSPACE/scripts/r76s-v2.0.3-ab-matrix.py" \
             --repo "$GITHUB_WORKSPACE" --output "$OUT/AB-MATRIX-REPORT.md"
           printf '%s\n' "$VERSION" > "$OUT/Version"
           export OUT IMAGE
           python3 - <<'PY'
-          import json, os
+          import hashlib, json, os
           from pathlib import Path
+          patch_path = Path(os.environ['GITHUB_WORKSPACE'], 'patches/037-09-v6.18-mmc-sdhci-of-dwcmshc-port-fele-rk3576-taps.patch')
           info = {
               'version': os.environ['VERSION'],
               'artifact_kind': 'R76S-V2.0.3-AB-CONTROL-PLANE-TEST',
@@ -164,6 +185,8 @@ jobs:
               'emmc_write_performed': False,
               'spi_write_performed': False,
               'candidate_lba_used': False,
+              'rk3576_hs400es_patch_commit': 'a46078a1b7cc2eceb46a18e2a1d70fa3dc264734' if Path(os.environ['GITHUB_WORKSPACE'], 'patches/037-09-v6.18-mmc-sdhci-of-dwcmshc-port-fele-rk3576-taps.patch').exists() else 'NOT_INCLUDED',
+              'rk3576_hs400es_patch_sha256': hashlib.sha256(patch_path.read_bytes()).hexdigest() if patch_path.exists() else 'NOT_INCLUDED',
               'formal_release_created': False,
           }
           Path(os.environ['OUT'], 'BuildInfo.json').write_text(json.dumps(info, ensure_ascii=False, indent=2) + '\n')
