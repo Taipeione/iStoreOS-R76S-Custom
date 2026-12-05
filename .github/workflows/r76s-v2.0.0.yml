@@ -248,7 +248,7 @@ jobs:
           # BuildInfo, or commit it to the public repository.
           : "${R76S_ROOT_PASSWORD_HASH:?missing GitHub secret R76S_ROOT_PASSWORD_HASH}"
           case "$R76S_ROOT_PASSWORD_HASH" in
-            \$6\$*|\$y\$*) ;;
+            \$6\$*|\$y\$*|\$2y\$*|\$2b\$*) ;;
             *) echo 'R76S_ROOT_PASSWORD_HASH must be a salted crypt hash' >&2; exit 2 ;;
           esac
           printf '%s\n' "$R76S_ROOT_PASSWORD_HASH" | awk 'NR==FNR { hash=$0; next } /^root:/ { sub(/^[^:]*:[^:]*/, "root:" hash); } { print }' - package/base-files/files/etc/shadow > "$RUNNER_TEMP/shadow"
