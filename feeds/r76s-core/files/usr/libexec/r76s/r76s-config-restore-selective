@@ -1,0 +1,62 @@
+#!/bin/sh
+# Restore only reviewed UCI/application configuration from a V1.4.6 backup.
+# Never restore the old package database, kmods, init scripts, credentials or
+# bootloader state. The caller must create a protection backup before invoking.
+set -eu
+
+ARCHIVE="${1:-}"
+[ -n "$ARCHIVE" ] && [ -f "$ARCHIVE" ] || { echo 'missing configuration archive' >&2; exit 2; }
+
+STAGE="$(mktemp -d /tmp/r76s-selective-restore.XXXXXX)"
+cleanup() { rm -rf "$STAGE"; }
+trap cleanup EXIT INT TERM
+
+LIST="$(tar -tzf "$ARCHIVE" 2>/dev/null)" || { echo 'invalid gzip tar archive' >&2; exit 1; }
+[ -n "$LIST" ] || { echo 'empty configuration archive' >&2; exit 1; }
+
+# Reject traversal, absolute names, links and anything outside the sysupgrade
+# /etc tree before extraction. The allowlist below is the second, narrower gate.
+printf '%s\n' "$LIST" | while IFS= read -r path; do
+    case "$path" in
+        etc/*) ;;
+        *) echo "archive entry outside etc/: $path" >&2; exit 1 ;;
+    esac
+    case "$path" in
+        /*|*../*|../*|*'/..'|*'/.'|*'//'*) echo "unsafe archive path: $path" >&2; exit 1 ;;
+    esac
+done
+DETAILS="$(tar -tvzf "$ARCHIVE" 2>/dev/null)" || { echo 'cannot inspect archive entries' >&2; exit 1; }
+if printf '%s\n' "$DETAILS" | awk '$1 ~ /^[lh]/ { found=1 } END { exit found ? 0 : 1 }'; then
+    echo 'archive links are not accepted' >&2
+    exit 1
+fi
+
+tar -xzf "$ARCHIVE" -C "$STAGE" --no-same-owner
+
+allowed() {
+    case "$1" in
+        etc/config/network|etc/config/dhcp|etc/config/firewall|etc/config/system|\
+        etc/config/dropbear|etc/config/uhttpd|etc/config/passwall|etc/config/passwall2|\
+        etc/config/smartdns|etc/config/adguardhome|etc/config/ddns|etc/config/dockerd|\
+        etc/config/docker|etc/config/wireguard|etc/config/r76s|etc/config/r76s_ip_policy|\
+        etc/config/ucitrack/*|etc/smartdns/*|etc/passwall/*|etc/passwall2/*|\
+        etc/adguardhome.yaml|etc/adguardhome/adguardhome.yaml|etc/AdGuardHome.yaml)
+            return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+for path in $LIST; do
+    [ -f "$STAGE/$path" ] || continue
+    allowed "$path" || continue
+    mkdir -p "/${path%/*}"
+    cp -a "$STAGE/$path" "/$path"
+done
+
+# Rebuild generated/derived state using the new image's binaries and package
+# manager. This is deliberately not an opkg database or old-kmod restore.
+if [ -x /usr/libexec/r76s/r76s-config-migrate ]; then
+    /usr/libexec/r76s/r76s-config-migrate
+fi
+sync
+echo 'R76S_SELECTIVE_CONFIG_RESTORE=PASS'

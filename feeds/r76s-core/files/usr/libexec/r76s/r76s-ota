@@ -123,7 +123,8 @@ local function manifest()
     local supported=false
     for _,d in ipairs(m.supported_devices or {}) do if d=='friendlyarm,nanopi-r76s' then supported=true end end
     assert(supported,'OTA 固件不支持 friendlyarm,nanopi-r76s')
-    assert(m.url==repository..m.version..'/'..m.version..'-TF-squashfs.img.gz','OTA 镜像地址不规范')
+    assert(type(m.image)=='string' and m.image:match('friendlyarm_nanopi%-r76s.*sysupgrade%.img%.gz$'),'OTA 镜像必须是 R76S sysupgrade 镜像')
+    assert(m.url==repository..m.version..'/'..m.image,'OTA 镜像地址不规范')
     assert(type(m.sha256)=='string' and #m.sha256==64 and m.sha256:match('^%x+$'),'OTA SHA256 无效')
     assert(type(m.size)=='number' and m.size>0 and m.size<1024*1024*1024,'OTA 镜像大小无效')
     return m
@@ -191,7 +192,7 @@ local function transaction_body()
         local m=manifest()
         assert(revision(m.version or ''),'OTA metadata 未提供有效版本')
         fs.mkdirr('/var/run/ota')
-        assert(fs.writefile('/var/run/ota/ota.latest','[25.12.6-'..m.version..']('..m.version..'-TF-squashfs.img.gz)\nSHA256: '..m.sha256..'\n'))
+        assert(fs.writefile('/var/run/ota/ota.latest','[25.12.6-'..m.version..']('..m.image..')\nSHA256: '..m.sha256..'\n'))
         persist({phase='checked',channel='stable',release=m.version,version=m.version,size=m.size})
     elseif phase=='download' then
         local m=manifest()

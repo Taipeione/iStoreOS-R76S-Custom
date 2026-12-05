@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Static OTA gate for same-layout V2.x upgrades and V1.4.6 blocking."""
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--repo", type=Path, default=Path("."))
+    ap.add_argument("--output", type=Path)
+    args = ap.parse_args()
+    root = args.repo.resolve()
+    ota = root / "feeds/r76s-core/files/usr/libexec/r76s/r76s-ota"
+    guide = root / "docs/R76S-V2.0.0-OTA-GUIDE.md"
+    compat = root / "docs/R76S-V2.0.0-OTA-COMPATIBILITY.md"
+    restore = root / "feeds/r76s-core/files/usr/libexec/r76s/r76s-config-restore-selective"
+    errors: list[str] = []
+    checks: list[tuple[str, bool]] = []
+
+    def check(name: str, ok: bool) -> None:
+        checks.append((name, ok))
+        if not ok:
+            errors.append(name)
+
+    text = ota.read_text(encoding="utf-8") if ota.is_file() else ""
+    guide_text = guide.read_text(encoding="utf-8") if guide.is_file() else ""
+    compat_text = compat.read_text(encoding="utf-8") if compat.is_file() else ""
+    restore_text = restore.read_text(encoding="utf-8") if restore.is_file() else ""
+    check("OTA backend exists", ota.is_file())
+    check("signed metadata verification is required", "openssl pkeyutl -verify" in text)
+    check("SHA256 verification is required", "sha256sum" in text and "m.sha256" in text)
+    check("R76S device check is required", "friendlyarm,nanopi-r76s" in text)
+    check("sysupgrade compatibility test is required", "/sbin/sysupgrade -T" in text)
+    check("OTA image is restricted to R76S sysupgrade", "sysupgrade%.img%.gz" in text and "-TF-squashfs" not in text)
+    check("V1.4.6 direct OTA is explicitly blocked", "V1.4.6" in compat_text and "direct" in compat_text and "not" in compat_text.lower())
+    check("same-layout V2 OTA route is documented", "same verified eMMC partition layout" in compat_text)
+    check("selective restore is available", restore.is_file() and "allowlist" in restore_text.lower())
+    check("force bypass is absent", "FORCE" not in text.upper() and "--force" not in text)
+    check("hardware status is not overstated", "NOT TESTED" in compat_text and "NOT TESTED" in guide_text)
+    lines = [
+        "# OTA Compatibility Audit",
+        "",
+        "- Static result: **" + ("PASS" if not errors else "BLOCKED") + "**",
+        "- V1.4.6 -> V2.0.0 direct OTA: **BLOCKED**",
+        "- V2.x same-layout OTA: static gates present; runtime/hardware **NOT TESTED**",
+        "",
+        "## Checks",
+        "",
+    ]
+    lines += [f"- {'PASS' if ok else 'BLOCKED'}: {name}" for name, ok in checks]
+    if errors:
+        lines += ["", "## Blocking findings", ""] + [f"- {e}" for e in errors]
+    report = "\n".join(lines) + "\n"
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(report, encoding="utf-8")
+    print(f"OTA_COMPATIBILITY_AUDIT={'PASS' if not errors else 'BLOCKED'} checks={len(checks)}")
+    for e in errors:
+        print(f"BLOCKED: {e}")
+    return 0 if not errors else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

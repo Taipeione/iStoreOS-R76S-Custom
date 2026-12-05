@@ -1,0 +1,38 @@
+{
+  "release": "R76S-V1.4.6",
+  "commit": "09f91e0ae09904b5e8a2cccfbb229442c5c30bf7",
+  "openwrt": "24.10.8",
+  "target": "rockchip/armv8",
+  "device": "friendlyarm_nanopi-r76s",
+  "soc": "RK3576",
+  "kernel_partition_mib": 64,
+  "rootfs_partition_mib": 256,
+  "package_manager": "opkg",
+  "direct_packages": [
+    "luci", "luci-base", "luci-compat", "luci-app-store", "quickstart", "luci-app-quickstart", "luci-i18n-quickstart-zh-cn", "luci-app-ttyd", "luci-app-r76s-status", "luci-app-r76s-updater", "luci-theme-argon", "ppp", "ppp-mod-pppoe", "dnsmasq-full", "firewall4", "smartdns", "luci-app-smartdns", "luci-i18n-smartdns-zh-cn", "adguardhome", "luci-app-passwall", "luci-i18n-passwall-zh-cn", "luci-app-passwall_Nftables_Transparent_Proxy", "luci-app-passwall_INCLUDE_Geoview", "luci-app-passwall_INCLUDE_SingBox", "luci-app-passwall_INCLUDE_V2ray_Geodata", "luci-app-passwall_INCLUDE_Xray", "chinadns-ng", "dns2socks", "ip-full", "microsocks", "resolveip", "tcping", "lyaml", "unzip", "ipt2socks", "coreutils", "coreutils-base64", "coreutils-nohup", "coreutils-timeout", "libuci-lua", "lua", "luci-lib-jsonc", "geoview", "v2ray-geoip", "v2ray-geosite", "kmod-nft-socket", "kmod-nft-tproxy", "kmod-nft-nat", "kmod-nf-reject", "kmod-nf-reject6", "nftables", "block-mount", "kmod-usb-storage", "kmod-fs-ext4", "htop", "curl", "wget", "bash", "tcpdump", "ca-bundle", "ca-certificates", "openssl-util", "kmod-tun", "bind-dig", "flock", "luci-app-ota", "luci-app-package-manager", "opkg", "docker", "dockerd", "luci-app-dockerman", "irqbalance", "zram-swap", "kmod-zram", "luci-app-passwall2", "luci-i18n-passwall2-zh-cn", "luci-app-passwall2_Basic_Core_All", "luci-app-passwall2_Nftables_Transparent_Proxy", "luci-app-ddns", "ddns-scripts", "wireguard-tools", "kmod-wireguard", "luci-proto-wireguard", "luci-lib-uqr", "ucode", "r76s-core"
+  ],
+  "feature_groups": {
+    "management_ui": ["luci", "luci-base", "luci-compat", "luci-theme-argon", "luci-app-store", "quickstart", "luci-app-quickstart", "luci-i18n-quickstart-zh-cn", "luci-app-ttyd", "luci-app-r76s-status", "luci-app-r76s-updater", "luci-app-package-manager", "luci-app-ota"],
+    "network": ["ppp", "ppp-mod-pppoe", "dnsmasq-full", "firewall4", "nftables", "kmod-nft-socket", "kmod-nft-tproxy", "kmod-nft-nat", "kmod-nf-reject", "kmod-nf-reject6", "kmod-tun", "kmod-wireguard", "wireguard-tools", "luci-proto-wireguard", "luci-lib-uqr"],
+    "dns_proxy": ["smartdns", "luci-app-smartdns", "luci-i18n-smartdns-zh-cn", "adguardhome", "luci-app-passwall", "luci-app-passwall2", "chinadns-ng", "dns2socks", "ipt2socks", "geoview", "v2ray-geoip", "v2ray-geosite"],
+    "services": ["docker", "dockerd", "luci-app-dockerman", "luci-app-ddns", "ddns-scripts", "irqbalance", "zram-swap", "kmod-zram", "luci-app-ttyd"],
+    "storage_tools": ["block-mount", "kmod-usb-storage", "kmod-fs-ext4", "htop", "curl", "wget", "bash", "tcpdump", "ca-bundle", "ca-certificates", "openssl-util", "bind-dig", "flock"]
+  },
+  "required_behaviors": [
+    "LAN 192.168.50.1/24", "WAN DHCP and PPPoE", "IPv4", "IPv6 and wan_6", "DHCP and firewall4", "dnsmasq/ChinaDNS-NG/SmartDNS/AdGuard Home/Xray DNS chain", "PassWall and PassWall2 mutually exclusive transparent-proxy autostart", "WeChatDirect TCP and UDP _direct precedence", "selective configuration migration", "signed SHA256-verified OTA", "user service enable/disable intent persistence", "Docker/DDNS/ttyd lifecycle preservation", "dual RTL8125/r8169 2.5G network ports"
+  ],
+  "rules": {
+    "legacy_manifest_count": 43,
+    "legacy_manifest_names_source": "config/rules/r76s-rules.json at R76S-V1.4.6",
+    "application_groups": 11,
+    "apple_domains": 85,
+    "user_domains": 153,
+    "total_domains": 238,
+    "duplicate_warnings": 9
+  },
+  "allowed_replacements": {
+    "opkg": {"replacement": "apk", "reason": "OpenWrt 25.12 system package manager change; old database must not be restored"},
+    "luci-app-ota": {"replacement": "luci-app-r76s-updater", "reason": "only after equivalent signed metadata, SHA256, device, backup and sysupgrade gates pass"}
+  },
+  "hardware_validation": "NOT_PERFORMED"
+}

@@ -29,7 +29,13 @@ def main() -> int:
     for path in (
         repo / "scripts/r76s-import-app-rules.py",
         repo / "scripts/r76s-generate-rules.py",
+        repo / "scripts/r76s-v1-feature-audit.py",
+        repo / "scripts/r76s-config-migration-audit.py",
+        repo / "scripts/r76s-ota-compatibility-audit.py",
+        repo / "scripts/r76s-login-security-audit.py",
+        repo / "scripts/r76s-recovery-audit.py",
         repo / "feeds/r76s-core/files/usr/libexec/r76s/r76s-rules-merge.lua",
+        repo / "feeds/r76s-core/files/usr/libexec/r76s/r76s-config-restore-selective",
         repo / "feeds/r76s-core/files/usr/share/r76s/r76s-app-rules.json",
     ):
         need(path, failures)
@@ -50,6 +56,16 @@ def main() -> int:
                 failures.append(f"config missing: {item}")
         if "CONFIG_PACKAGE_opkg=y" in text:
             failures.append("legacy opkg is enabled")
+        for item in (
+            "CONFIG_PACKAGE_luci-app-store=y",
+            "CONFIG_PACKAGE_quickstart=y",
+            "CONFIG_PACKAGE_luci-app-quickstart=y",
+            "CONFIG_PACKAGE_luci-app-ota=y",
+            "CONFIG_PACKAGE_luci-app-passwall2=y",
+            "CONFIG_PACKAGE_luci-app-passwall=y",
+        ):
+            if item not in text:
+                failures.append(f"V1.4.6 preservation package missing: {item}")
 
     if lock.is_file():
         data = json.loads(lock.read_text())
@@ -75,6 +91,12 @@ def main() -> int:
     updater = repo / "feeds/luci-app-r76s-updater/files/root/usr/libexec/r76s/r76s-component-updater"
     if updater.is_file() and re.search(r"\bopkg\b", updater.read_text(), re.I):
         failures.append("component updater still references opkg")
+
+    root_policy = repo / "files/etc/init.d/r76s-root-password"
+    if root_policy.is_file():
+        policy = root_policy.read_text(errors="replace")
+        if "passwd root" in policy or "password\npassword" in policy:
+            failures.append("active root policy embeds a plaintext password setter")
 
     for path in sorted((repo / "feeds").rglob("*.sh")) + sorted((repo / "files").rglob("*.sh")) + sorted((repo / "build/v2").glob("*.sh")):
         interpreter = "bash" if path.read_text(errors="replace").startswith("#!" ) and "bash" in path.read_text(errors="replace").splitlines()[0] else "sh"

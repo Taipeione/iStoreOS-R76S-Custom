@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - codex/r76s-v2.0.0-openwrt-25.12
+      - codex/r76s-v2.0.0-full-preservation
   workflow_dispatch:
     inputs:
       tf_boot_test:
@@ -91,6 +92,17 @@ jobs:
           }
           print('LOCKED_METADATA=PASS')
           PY
+
+      - name: Audit V1.4.6 feature preservation and migration boundaries
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/source-validation"
+          python3 scripts/r76s-v1-feature-audit.py --repo . --output "$RUNNER_TEMP/source-validation/v1-feature-preservation.md"
+          python3 scripts/r76s-config-migration-audit.py --repo . --output "$RUNNER_TEMP/source-validation/configuration-migration.md"
+          python3 scripts/r76s-login-security-audit.py --repo . --output "$RUNNER_TEMP/source-validation/login-security.md"
+          cat "$RUNNER_TEMP/source-validation/v1-feature-preservation.md" >> "$RUNNER_TEMP/source-validation/source-validation.md"
+          cat "$RUNNER_TEMP/source-validation/configuration-migration.md" >> "$RUNNER_TEMP/source-validation/source-validation.md"
+          cat "$RUNNER_TEMP/source-validation/login-security.md" >> "$RUNNER_TEMP/source-validation/source-validation.md"
 
       - name: Fetch and verify official OpenWrt 25.12.6
         run: |
@@ -195,6 +207,8 @@ jobs:
             r76s-v2.0.0-${{ runner.os }}-
 
       - name: Build official OpenWrt firmware
+        env:
+          R76S_ROOT_PASSWORD_HASH: ${{ secrets.R76S_ROOT_PASSWORD_HASH }}
         run: |
           set -Eeuo pipefail
           BUILD_LOG="$RUNNER_TEMP/cloud-build.log"
@@ -229,6 +243,16 @@ jobs:
           mkdir -p package/r76s
           cp -a "$GITHUB_WORKSPACE/feeds/." package/r76s/
           cp -a "$GITHUB_WORKSPACE/files/." .
+          # The clean-image root credential is supplied as a GitHub Actions
+          # secret containing a crypt(3) hash. Never echo it, include it in
+          # BuildInfo, or commit it to the public repository.
+          : "${R76S_ROOT_PASSWORD_HASH:?missing GitHub secret R76S_ROOT_PASSWORD_HASH}"
+          case "$R76S_ROOT_PASSWORD_HASH" in
+            \$6\$*|\$y\$*) ;;
+            *) echo 'R76S_ROOT_PASSWORD_HASH must be a salted crypt hash' >&2; exit 2 ;;
+          esac
+          printf '%s\n' "$R76S_ROOT_PASSWORD_HASH" | awk 'NR==FNR { hash=$0; next } /^root:/ { sub(/^[^:]*:[^:]*/, "root:" hash); } { print }' - package/base-files/files/etc/shadow > "$RUNNER_TEMP/shadow"
+          install -m 0600 "$RUNNER_TEMP/shadow" package/base-files/files/etc/shadow
           sh "$GITHUB_WORKSPACE/scripts/r76s-patch-third-party-sources.sh" \
             package/feeds/passwall_packages/dns2socks/Makefile
           python3 "$GITHUB_WORKSPACE/scripts/r76s-import-app-rules.py" \
@@ -543,13 +567,184 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  feature-preservation-audit:
+    name: V1.4.6 Feature Preservation Audit
+    needs: source-validation
+    if: needs.source-validation.result == 'success'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Audit V1.4.6 inventory against V2 configuration
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/audit"
+          python3 scripts/r76s-v1-feature-audit.py --repo . --output "$RUNNER_TEMP/audit/V1.4.6-FEATURE-PRESERVATION.md"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: R76S-V2.0.0-feature-preservation-${{ github.run_number }}
+          path: ${{ runner.temp }}/audit
+          if-no-files-found: error
+          retention-days: 30
+
+  configuration-migration-audit:
+    name: Configuration Migration Audit
+    needs: source-validation
+    if: needs.source-validation.result == 'success'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Audit selective V1.4.6 configuration restore
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/audit"
+          python3 scripts/r76s-config-migration-audit.py --repo . --output "$RUNNER_TEMP/audit/CONFIGURATION-MIGRATION-AUDIT.md"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: R76S-V2.0.0-configuration-migration-${{ github.run_number }}
+          path: ${{ runner.temp }}/audit
+          if-no-files-found: error
+          retention-days: 30
+
+  ota-compatibility-audit:
+    name: OTA Compatibility Audit
+    needs: source-validation
+    if: needs.source-validation.result == 'success'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Audit same-layout OTA and V1.4.6 migration boundary
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/audit"
+          python3 scripts/r76s-ota-compatibility-audit.py --repo . --output "$RUNNER_TEMP/audit/OTA-COMPATIBILITY-AUDIT.md"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: R76S-V2.0.0-ota-compatibility-${{ github.run_number }}
+          path: ${{ runner.temp }}/audit
+          if-no-files-found: error
+          retention-days: 30
+
+  login-security-audit:
+    name: Login Security Audit
+    needs: source-validation
+    if: needs.source-validation.result == 'success'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Audit root authentication policy and secret boundaries
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/audit"
+          python3 scripts/r76s-login-security-audit.py --repo . --output "$RUNNER_TEMP/audit/LOGIN-SECURITY-AUDIT.md"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: R76S-V2.0.0-login-security-${{ github.run_number }}
+          path: ${{ runner.temp }}/audit
+          if-no-files-found: error
+          retention-days: 30
+
+  recovery-audit:
+    name: Recovery Audit
+    needs: source-validation
+    if: needs.source-validation.result == 'success'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Audit recovery boundaries and physical-test labels
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/audit"
+          python3 scripts/r76s-recovery-audit.py --repo . --output "$RUNNER_TEMP/audit/RECOVERY-AUDIT.md"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: R76S-V2.0.0-recovery-audit-${{ github.run_number }}
+          path: ${{ runner.temp }}/audit
+          if-no-files-found: error
+          retention-days: 30
+
+  emmc-install-audit:
+    name: eMMC Install Package Audit
+    needs: source-validation
+    if: needs.source-validation.result == 'success'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Refuse unverified complete-install-package claims
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/audit"
+          cat > "$RUNNER_TEMP/audit/EMMC-INSTALL-AUDIT.md" <<'EOF'
+          # eMMC Install Package Audit
+
+          - Result: **BLOCKED**
+          - Reason: the repository does not yet contain a locally obtained and
+            hash-verified FriendlyELEC R76S USB/eMMC template with its real
+            RK3576 loader, parameter/config and partition files.
+          - A sysupgrade image is not accepted as an eMMC installer package.
+          - No eMMC/SPI operation was performed.
+          EOF
+          cat "$RUNNER_TEMP/audit/EMMC-INSTALL-AUDIT.md"
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: R76S-V2.0.0-emmc-install-audit-${{ github.run_number }}
+          path: ${{ runner.temp }}/audit
+          if-no-files-found: error
+          retention-days: 90
+
   codex-release-review:
     name: Codex Release Review
     needs:
       - openwrt-build
       - firmware-audit
       - rule-audit
-    if: needs.openwrt-build.result == 'success' && needs.firmware-audit.result == 'success' && needs.rule-audit.result == 'success'
+      - feature-preservation-audit
+      - configuration-migration-audit
+      - ota-compatibility-audit
+      - login-security-audit
+      - recovery-audit
+      - emmc-install-audit
+    if: >-
+      always() &&
+      needs.openwrt-build.result == 'success' &&
+      needs.firmware-audit.result == 'success' &&
+      needs.rule-audit.result == 'success' &&
+      needs.feature-preservation-audit.result == 'success' &&
+      needs.configuration-migration-audit.result == 'success' &&
+      needs.ota-compatibility-audit.result == 'success' &&
+      needs.login-security-audit.result == 'success' &&
+      needs.recovery-audit.result == 'success' &&
+      needs.emmc-install-audit.result == 'success'
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:

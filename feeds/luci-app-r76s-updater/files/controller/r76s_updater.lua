@@ -570,7 +570,11 @@ function api_restore()
         json_reply({ok=false, message="恢复前保护性备份失败，未修改当前配置。"})
         return
     end
-    local restore_rc, restore_out = run_with_rc("/sbin/sysupgrade -r " .. archive .. " 2>&1")
+    -- Do not restore an old /etc wholesale: V1.4.6 carries OPKG state,
+    -- kmod/module paths, init scripts and credentials that are not valid on
+    -- OpenWrt 25.12/APK. The R76S core allowlist restores reviewed UCI and
+    -- application data only, then regenerates derived state.
+    local restore_rc, restore_out = run_with_rc("/usr/libexec/r76s/r76s-config-restore-selective " .. archive .. " 2>&1")
     fs.remove(archive)
     if restore_rc ~= 0 then
         json_reply({ok=false, message="恢复失败，当前配置保护备份保留在 " .. current .. "。" .. (restore_out ~= "" and (" " .. restore_out) or "")})
