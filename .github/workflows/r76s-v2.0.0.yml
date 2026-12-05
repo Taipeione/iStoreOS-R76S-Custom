@@ -253,6 +253,8 @@ jobs:
           esac
           printf '%s\n' "$R76S_ROOT_PASSWORD_HASH" | awk 'NR==FNR { hash=$0; next } /^root:/ { sub(/^[^:]*:[^:]*/, "root:" hash); } { print }' - package/base-files/files/etc/shadow > "$RUNNER_TEMP/shadow"
           install -m 0600 "$RUNNER_TEMP/shadow" package/base-files/files/etc/shadow
+          test "$(awk -F: '$1 == "root" { print $2; exit }' package/base-files/files/etc/shadow)" = "$R76S_ROOT_PASSWORD_HASH"
+          echo 'ROOT_PASSWORD_HASH_INJECTION=PASS'
           sh "$GITHUB_WORKSPACE/scripts/r76s-patch-third-party-sources.sh" \
             package/feeds/passwall_packages/dns2socks/Makefile
           python3 "$GITHUB_WORKSPACE/scripts/r76s-import-app-rules.py" \
