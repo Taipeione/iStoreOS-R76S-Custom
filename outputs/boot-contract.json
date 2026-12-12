@@ -1,0 +1,234 @@
+{
+  "tool": "r76s-boot-contract-audit",
+  "status": "BLOCKED",
+  "installer_emitted": false,
+  "hardware_boot_tested": "NOT TESTED",
+  "inputs": {
+    "template": "vendor-input/unpacked-20260806/rk3576-usb-friendlywrt-25.12-20280806",
+    "template_sha256": "4f304dc89b2c3041bc805dced981c1ba632c989fd02d2340bcd478bcab381750",
+    "openwrt_image": "outputs/run24-cloud-build/release/R76S-V2.0.0/openwrt-rockchip-armv8-friendlyarm_nanopi-r76s-squashfs-sysupgrade.img.gz",
+    "openwrt_image_sha256": "285d73b3db511ad716721aa3d5599f4cab51fc69faecabd7baadf8eaed9e1097"
+  },
+  "locked_sources": {
+    "friendlyarm_uboot": "52441a9e0669a4282dde60e807f4b95a150441e4",
+    "friendlyarm_rkbin": "449f9ffceaadd2a7bcc4847c5903f563f601d49e",
+    "openwrt": "64900e756efa667774214f9c6b17c113222e01f7"
+  },
+  "source_checks": {
+    "uboot_defconfig_rk3576_fit_gpt_mmc": true,
+    "uboot_defconfig_android_vendor_flow": true,
+    "uboot_dts_rk3576_and_nanopi_m5": true,
+    "uboot_dtsi_emmc_hs400_and_spi": true,
+    "openwrt_profile_r76s_generic_rk3576": true,
+    "openwrt_dts_r76s_emmc_and_pcie": true
+  },
+  "official_uboot_binary_checks": {
+    "official_bootcmd_is_android_then_distro": true,
+    "official_has_gpt_partition_environment": true,
+    "official_scans_boot_scripts": true,
+    "official_boot_order_prefers_sd_then_emmc": true,
+    "official_spi_path_present": true
+  },
+  "openwrt_image_checks": {
+    "openwrt_mbr": true,
+    "openwrt_r76s_fit": true,
+    "openwrt_rootfs_squashfs": true,
+    "openwrt_two_partitions": true
+  },
+  "official_template": {
+    "required_files": [
+      "MiniLoaderAll.bin",
+      "idbloader.img",
+      "uboot.img",
+      "parameter.txt",
+      "config.cfg",
+      "kernel.img",
+      "boot.img",
+      "resource.img",
+      "rootfs.img",
+      "userdata.img",
+      "opt.img",
+      "misc.img",
+      "dtbo.img",
+      "info.conf"
+    ],
+    "missing_files": [],
+    "info_conf": [
+      "title=FriendlyWrt 25.12",
+      "require-board=rk3576",
+      "version=20280806",
+      "os-id=friendlywrt25"
+    ],
+    "parameter": {
+      "FIRMWARE_VER": "14.0",
+      "MACHINE_MODEL": "RK3576",
+      "MACHINE_ID": "007",
+      "MANUFACTURER": "RK3576",
+      "MAGIC": "0x5041524B",
+      "ATAG": "0x00200800",
+      "MACHINE": "NanoPi5",
+      "CHECK_MASK": "0x80",
+      "PWR_HLD": "0,0,A,0,1",
+      "TYPE": "GPT"
+    },
+    "partitions": [
+      {
+        "name": "uboot",
+        "start_lba": 16384,
+        "size_sectors": 8192,
+        "filesystem_grow": false,
+        "end_lba": 24575,
+        "size_mib": 4
+      },
+      {
+        "name": "misc",
+        "start_lba": 24576,
+        "size_sectors": 8192,
+        "filesystem_grow": false,
+        "end_lba": 32767,
+        "size_mib": 4
+      },
+      {
+        "name": "dtbo",
+        "start_lba": 32768,
+        "size_sectors": 8192,
+        "filesystem_grow": false,
+        "end_lba": 40959,
+        "size_mib": 4
+      },
+      {
+        "name": "resource",
+        "start_lba": 40960,
+        "size_sectors": 32768,
+        "filesystem_grow": false,
+        "end_lba": 73727,
+        "size_mib": 16
+      },
+      {
+        "name": "kernel",
+        "start_lba": 73728,
+        "size_sectors": 81920,
+        "filesystem_grow": false,
+        "end_lba": 155647,
+        "size_mib": 40
+      },
+      {
+        "name": "boot",
+        "start_lba": 155648,
+        "size_sectors": 65536,
+        "filesystem_grow": false,
+        "end_lba": 221183,
+        "size_mib": 32
+      },
+      {
+        "name": "recovery",
+        "start_lba": 221184,
+        "size_sectors": 65536,
+        "filesystem_grow": false,
+        "end_lba": 286719,
+        "size_mib": 32
+      },
+      {
+        "name": "rootfs",
+        "start_lba": 286720,
+        "size_sectors": 2621440,
+        "filesystem_grow": false,
+        "end_lba": 2908159,
+        "size_mib": 1280
+      },
+      {
+        "name": "userdata",
+        "start_lba": 2908160,
+        "size_sectors": 3145728,
+        "filesystem_grow": true,
+        "end_lba": 6053887,
+        "size_mib": 1536
+      },
+      {
+        "name": "opt",
+        "start_lba": 6053888,
+        "size_sectors": null,
+        "filesystem_grow": true,
+        "end_lba": null,
+        "size_mib": null
+      }
+    ],
+    "layout_errors": [],
+    "config_missing_entries": [],
+    "config_entries_verified": true,
+    "sha256": {
+      "MiniLoaderAll.bin": "9e1609f84a166ed26b4fd8b51e7ed1ac8d3dc609afd8b2b366ec7cd5aab01bd3",
+      "idbloader.img": "ca21a83f50aa20de2202e1b18548b27634b483babb3257a4f4f1c2df15742d7f",
+      "uboot.img": "c2a7990a18aeabe9c8858ce7a1c469f79f7ce55f45465cdaf7c68a6bf22cc22f",
+      "parameter.txt": "12ac4a9c9d2ecafb592d6424c6f34b42039a8b1781996146e1e18f68ec3d9527",
+      "config.cfg": "5fe8e0f36ca27580704e37c0fe9b1ca57c9651f7e36c1ab5cd43c09c098b59f7",
+      "kernel.img": "74bb013172ddffea071fb7d69c5bbf9cf23ad8ee118f397bff1432baf9688d76",
+      "boot.img": "0364dc5b66a036eb9284320e9c39e8327a47fed4489efaafc2aa4535ca5ccc55",
+      "resource.img": "acd93d8801bbc50cd28b003407fb9648bac8993bda935900285f08ada4db9356",
+      "rootfs.img": "e9b720d619240c659e6f46e1de609ed2f29dba9ea058090571ee7cd76eda1dc6",
+      "userdata.img": "4647da3a5d23ea122f0c7c9a8e259cb6664cfa135c17bd05fffb4061fdc93e39",
+      "opt.img": "1caf01ed2dfb93027068277ad54f369453849a4c07abc6dce8e337fc703d1e1c",
+      "misc.img": "2aae7dc846aaf25f1cadf55f1666862046c6db9d65d84bdc07fa039dac405606",
+      "dtbo.img": "ed3fbba6c1c9fb234cca8f2ae1a1e319e89a1e8b749a591865854b7e9eaa666a",
+      "info.conf": "5bea17c00ca4ed26d8b641560ecc59673c543bb5b43fec99d4639907abc7ef83"
+    },
+    "boot_chain_markers": {
+      "miniloader_rk3576": true,
+      "miniloader_nanopi_m5": true,
+      "uboot_fit": true,
+      "uboot_nanopi_m5": true,
+      "kernel_friendlywrt_6_1": true,
+      "rootfs_android_sparse": true
+    }
+  },
+  "openwrt_image": {
+    "sha256": "285d73b3db511ad716721aa3d5599f4cab51fc69faecabd7baadf8eaed9e1097",
+    "size_bytes": null,
+    "partition_table": "MBR",
+    "partitions": [
+      {
+        "name": "mbr-p1",
+        "start_lba": 65536,
+        "size_sectors": 131072,
+        "filesystem_grow": false,
+        "end_lba": 196607,
+        "size_mib": 64
+      },
+      {
+        "name": "mbr-p2",
+        "start_lba": 262144,
+        "size_sectors": 1048576,
+        "filesystem_grow": false,
+        "end_lba": 1310719,
+        "size_mib": 512
+      }
+    ],
+    "kernel_markers": {
+      "ARM64 OpenWrt FIT": true,
+      "friendlyarm,nanopi-r76s": true,
+      "Linux-6.12.112": true
+    },
+    "rootfs_squashfs": true
+  },
+  "gates": {
+    "official_gpt_is_non_overlapping": true,
+    "source_markers_present": true,
+    "official_uboot_boot_path_matches_openwrt": false,
+    "gpt_conversion_contract_reviewed": false,
+    "non_production_hardware_boot_test": false
+  },
+  "blocking_reasons": [
+    "Official U-Boot bootcmd is Android/vendor-first; static presence of boot.scr scanning does not prove the OpenWrt script is reached.",
+    "Official GPT rootfs is a named GPT partition at a different contract than OpenWrt's MBR partition 2 PARTUUID boot argument.",
+    "OpenWrt boot.scr loads kernel.img from partition 1 and derives root=PARTUUID from partition 2; this cannot be copied unchanged to the official GPT map.",
+    "No reviewed conversion defines kernel/boot/resource/rootfs packaging for the official U-Boot flow.",
+    "No non-production NanoPi R76S has booted the converted image; hardware status remains NOT TESTED."
+  ],
+  "file_sha256": {
+    "uboot_defconfig": "cf2ba6a3f641ab1b52c548100ca7e9586f7d3d6e40a97a7838c0f2395ad39e78",
+    "uboot_dts": "ed191053c755d95af7548fdd6c7112f5bdabe3c36a39af98d6372e74d853e477",
+    "uboot_uboot_dtsi": "0da58a7b7f31908e652e288859026c1437bd2dc02357b37062ae3127410b5f22",
+    "openwrt_profile": "4d3a84371ddd9225ae1d572c3f163ed7517c1847f90febf92abea4c1a8e3de55",
+    "openwrt_dts_patch": "69fe50a8fa0c3b69888b57ec328a7cc897f9f6dcb979851af71d649f2ab0593a"
+  }
+}
