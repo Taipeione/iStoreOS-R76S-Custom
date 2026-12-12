@@ -33,6 +33,7 @@ REQUIRED_TEMPLATE = (
     "MiniLoaderAll.bin", "uboot.img", "misc.img", "dtbo.img", "resource.img",
     "parameter.txt", "config.cfg",
 )
+SUPPORTING_TEMPLATE = ("idbloader.img", "config.ini", "info.conf")
 FIT_MARKERS = (b"ARM64 OpenWrt FIT", b"friendlyarm,nanopi-r76s", b"Linux-6.12.112")
 
 
@@ -159,7 +160,7 @@ def add_bootable_attribute(parameter: str) -> str:
 
 
 def copy_required_template(template: Path, output: Path) -> None:
-    for name in REQUIRED_TEMPLATE:
+    for name in REQUIRED_TEMPLATE + SUPPORTING_TEMPLATE:
         source = template / name
         if not source.is_file():
             raise FileNotFoundError(source)

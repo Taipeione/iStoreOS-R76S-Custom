@@ -41,6 +41,7 @@ def main() -> int:
         "parameter.txt", "config.cfg", "kernel.img", "boot.img", "rootfs.img",
         "userdata.img", "opt.img", "manifest.json", "SHA256SUMS",
         "RKDEV-CANDIDATE-AUDIT.md", "RKDEV-WINDOWS-GUIDE.md", "RKDEV-RECOVERY-GUIDE.md",
+        "idbloader.img", "config.ini", "info.conf",
     }
     missing = sorted(name for name in required if not (package / name).is_file())
     if missing:
