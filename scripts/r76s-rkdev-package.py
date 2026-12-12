@@ -271,6 +271,28 @@ def main() -> int:
                 "SPI/eMMC write boundary is static-only until a non-production flash log is captured.",
             ],
         }
+        build_info = {
+            "version": "R76S-V2.0.0",
+            "artifact_kind": "R76S-V2.0.0-RKDEV-CANDIDATE",
+            "status": "CANDIDATE_STATIC_ONLY",
+            "repository": "Taipeione/iStoreOS-R76S-Custom",
+            "source_commit": "3383d9f8a4398b0909bc3f83d1af2d72a3755a77",
+            "openwrt_version": "25.12.6",
+            "openwrt_commit": "64900e756efa667774214f9c6b17c113222e01f7",
+            "kernel_release": "6.12.112",
+            "target": "rockchip/armv8",
+            "device": "friendlyarm_nanopi-r76s",
+            "soc": "RK3576",
+            "template_zip_sha256": EXPECTED_TEMPLATE_ZIP_SHA256,
+            "source_sysupgrade_sha256": actual_image,
+            "hardware_boot_tested": "NOT TESTED",
+            "emmc_write_performed": False,
+            "spi_write_performed": False,
+            "update_img_emitted": False,
+        }
+        (output / "BuildInfo.json").write_text(
+            json.dumps(build_info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
         for path in sorted(output.iterdir()):
             if path.is_file() and path.name not in {"manifest.json", "SHA256SUMS"}:
                 manifest["files"][path.name] = {"bytes": path.stat().st_size, "sha256": sha256(path)}
