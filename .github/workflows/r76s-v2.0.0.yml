@@ -691,31 +691,106 @@ jobs:
 
   emmc-install-audit:
     name: eMMC Install Package Audit
-    needs: source-validation
-    if: needs.source-validation.result == 'success'
+    needs:
+      - source-validation
+      - openwrt-build
+    if: >-
+      always() &&
+      needs.source-validation.result == 'success' &&
+      needs.openwrt-build.result == 'success'
     runs-on: ubuntu-22.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Refuse unverified complete-install-package claims
+      - name: Install package-audit dependencies
         run: |
           set -Eeuo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends p7zip-full e2fsprogs zip file
+      - name: Download cloud OpenWrt artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: R76S-V2.0.0-cloud-build-${{ github.run_number }}
+          path: ${{ runner.temp }}/cloud-build
+      - name: Reconstruct and verify locked FriendlyELEC template
+        run: |
+          set -Eeuo pipefail
+          ZIP="$RUNNER_TEMP/rk3576-usb-friendlywrt-25.12-20260806.zip"
+          mkdir -p "$RUNNER_TEMP/template"
+          python3 scripts/r76s-reconstruct-locked-template.py \
+            --lock config/r76s-rkdev-template.lock.json --output "$ZIP" \
+            | tee "$RUNNER_TEMP/template/template.lock.verify"
+          unzip -q "$ZIP" -d "$RUNNER_TEMP/template"
+          TEMPLATE=$(find "$RUNNER_TEMP/template" -type f -name parameter.txt -printf '%h\n' | head -1)
+          test -n "$TEMPLATE"
+          test "$(find "$TEMPLATE" -maxdepth 1 -type f | wc -l)" -ge 10
+          {
+            echo "OFFICIAL_TEMPLATE_SHA256=$(sha256sum "$ZIP" | awk '{print $1}')"
+            echo "OFFICIAL_TEMPLATE_ZIP=$ZIP"
+            echo "OFFICIAL_TEMPLATE_DIR=$TEMPLATE"
+          } | tee "$RUNNER_TEMP/template/template.lock.verify"
+          printf '%s\n' "$TEMPLATE" > "$RUNNER_TEMP/template/path"
+      - name: Generate candidate from cloud build and run static install audit
+        run: |
+          set -Eeuo pipefail
+          TEMPLATE=$(cat "$RUNNER_TEMP/template/path")
+          ZIP="$RUNNER_TEMP/rk3576-usb-friendlywrt-25.12-20260806.zip"
+          TEMPLATE_SHA=$(python3 -c 'import json; print(json.load(open("config/r76s-rkdev-template.lock.json"))["sha256"])')
+          RELEASE=$(find "$RUNNER_TEMP/cloud-build" -name BuildInfo.json -printf '%h\n' | head -1)
+          IMAGE=$(find "$RELEASE" -maxdepth 1 -type f -name '*friendlyarm_nanopi-r76s*.img.gz' -print -quit)
+          test -n "$RELEASE" -a -s "$IMAGE"
+          IMAGE_SHA=$(sha256sum "$IMAGE" | awk '{print $1}')
+          OUT="$RUNNER_TEMP/rkdev/R76S-V2.0.0-RKDEV"
+          mkdir -p "$OUT"
+          python3 scripts/r76s-rkdev-package.py \
+            --template "$TEMPLATE" \
+            --template-zip "$ZIP" \
+            --expected-template-sha256 "$TEMPLATE_SHA" \
+            --openwrt-image "$IMAGE" \
+            --expected-openwrt-sha256 "$IMAGE_SHA" \
+            --source-build-info "$RELEASE/BuildInfo.json" \
+            --output "$OUT"
+          python3 scripts/r76s-rkdev-package-audit.py --template "$TEMPLATE" --package "$OUT"
+          python3 -m unittest scripts/test_r76s_rkdev_package.py
+          (cd "$OUT" && zip -q -r "$RUNNER_TEMP/rkdev/R76S-V2.0.0-RKDEV.zip" .)
+          sha256sum "$RUNNER_TEMP/rkdev/R76S-V2.0.0-RKDEV.zip" > "$RUNNER_TEMP/rkdev/R76S-V2.0.0-RKDEV.zip.sha256"
+      - name: Run GPT and boot-contract evidence checks
+        run: |
+          set -Eeuo pipefail
+          TEMPLATE=$(cat "$RUNNER_TEMP/template/path")
+          RELEASE=$(find "$RUNNER_TEMP/cloud-build" -name BuildInfo.json -printf '%h\n' | head -1)
+          IMAGE=$(find "$RELEASE" -maxdepth 1 -type f -name '*friendlyarm_nanopi-r76s*.img.gz' -print -quit)
           mkdir -p "$RUNNER_TEMP/audit"
-          cat > "$RUNNER_TEMP/audit/EMMC-INSTALL-AUDIT.md" <<'EOF'
+          set +e
+          python3 scripts/r76s-rkdev-gpt-audit.py \
+            --template "$TEMPLATE" --openwrt-image "$IMAGE" \
+            --output "$RUNNER_TEMP/audit/gpt-audit.json"
+          GPT_RC=$?
+          set -e
+          test "$GPT_RC" -eq 2
+          cp "$RUNNER_TEMP/template/template.lock.verify" "$RUNNER_TEMP/audit/template.lock.verify"
+          cat > "$RUNNER_TEMP/audit/EMMC-INSTALL-AUDIT.md" <<EOF
           # eMMC Install Package Audit
 
-          - Result: **BLOCKED**
-          - Reason: the repository does not yet contain a locally obtained and
-            hash-verified FriendlyELEC R76S USB/eMMC template with its real
-            RK3576 loader, parameter/config and partition files.
-          - A sysupgrade image is not accepted as an eMMC installer package.
+          - Result: **PASS_STATIC_ONLY**
+          - CI source: repository chunked copy reconstructed byte-for-byte.
+          - Official template SHA256: `$(sha256sum "$RUNNER_TEMP/rk3576-usb-friendlywrt-25.12-20260806.zip" | awk '{print $1}')`
+          - OpenWrt image SHA256: `$(sha256sum "$IMAGE" | awk '{print $1}')`
+          - GPT parameter and non-overlap audit: recorded in `gpt-audit.json`.
+          - RKDevTool candidate package: generated and audited with the official Loader/U-Boot and locked parameter mapping.
+          - Candidate package ZIP: `R76S-V2.0.0-RKDEV.zip`.
+          - HARDWARE BOOT TESTED: **NOT TESTED**
+          - RELEASE_ELIGIBLE: **NO** (non-production board boot and write-boundary evidence are still required).
           - No eMMC/SPI operation was performed.
           EOF
+          cp "$RUNNER_TEMP/rkdev/R76S-V2.0.0-RKDEV.zip" "$RUNNER_TEMP/audit/"
+          cp "$RUNNER_TEMP/rkdev/R76S-V2.0.0-RKDEV.zip.sha256" "$RUNNER_TEMP/audit/"
+          cp "$RUNNER_TEMP/rkdev/R76S-V2.0.0-RKDEV/BuildInfo.json" "$RUNNER_TEMP/audit/"
+          cp "$RUNNER_TEMP/rkdev/R76S-V2.0.0-RKDEV/SHA256SUMS" "$RUNNER_TEMP/audit/RKDEV-SHA256SUMS"
           cat "$RUNNER_TEMP/audit/EMMC-INSTALL-AUDIT.md"
-          exit 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

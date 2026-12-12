@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "artifact": "rk3576-usb-friendlywrt-25.12-20260806.zip",
+  "sha256": "4f304dc89b2c3041bc805dced981c1ba632c989fd02d2340bcd478bcab381750",
+  "official_page": "https://download.friendlyelec.com/NanoPiR76S",
+  "official_google_drive_folder": "https://drive.google.com/drive/folders/1poxkOXlbJCCceWpsn3jDdtY3irMBoa79?usp=sharing",
+  "local_provenance": "vendor-input/rk3576-usb-friendlywrt-25.12-20260806.zip",
+  "internal_directory": "rk3576-usb-friendlywrt-25.12-20280806",
+  "ci_source": {
+    "kind": "repository_chunked_copy",
+    "directory": "vendor-input/ci-template/rk3576-usb-friendlywrt-25.12-20260806.zip.parts",
+    "chunk_bytes": 52428800,
+    "note": "The CI copy is reconstructed byte-for-byte and checked against sha256 before extraction. It is not a substitute for the official provenance recorded above."
+  },
+  "required_template_files": [
+    "MiniLoaderAll.bin",
+    "uboot.img",
+    "misc.img",
+    "dtbo.img",
+    "resource.img",
+    "parameter.txt",
+    "config.cfg",
+    "idbloader.img",
+    "config.ini",
+    "info.conf"
+  ]
+}

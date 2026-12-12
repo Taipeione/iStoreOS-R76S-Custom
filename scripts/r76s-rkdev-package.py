@@ -174,17 +174,26 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--template-zip", type=Path,
                         help="official ZIP, used to prove the template hash")
+    parser.add_argument("--expected-template-sha256", default=EXPECTED_TEMPLATE_ZIP_SHA256)
+    parser.add_argument("--expected-openwrt-sha256",
+                        help="expected SHA256 from the same cloud build artifact")
+    parser.add_argument("--source-build-info", type=Path,
+                        help="BuildInfo.json emitted by the same cloud build")
     args = parser.parse_args()
     template = args.template.resolve()
     image = args.openwrt_image.resolve()
     output = args.output.resolve()
     if args.template_zip:
         actual = sha256(args.template_zip.resolve())
-        if actual != EXPECTED_TEMPLATE_ZIP_SHA256:
+        if actual != args.expected_template_sha256:
             raise SystemExit(f"official template SHA256 mismatch: {actual}")
     actual_image = sha256(image)
-    if actual_image != EXPECTED_OPENWRT_SHA256:
-        raise SystemExit(f"Run #24 image SHA256 mismatch: {actual_image}")
+    expected_image = args.expected_openwrt_sha256 or EXPECTED_OPENWRT_SHA256
+    if actual_image != expected_image:
+        raise SystemExit(f"OpenWrt image SHA256 mismatch: {actual_image} != {expected_image}")
+    source_info = {}
+    if args.source_build_info:
+        source_info = json.loads(args.source_build_info.resolve().read_text(encoding="utf-8"))
     for name in REQUIRED_TEMPLATE:
         if not (template / name).is_file():
             raise SystemExit(f"missing official template file: {name}")
@@ -239,7 +248,7 @@ def main() -> int:
             "device": "FriendlyELEC NanoPi R76S",
             "soc": "RK3576",
             "openwrt_image_sha256": actual_image,
-            "template_zip_sha256": EXPECTED_TEMPLATE_ZIP_SHA256,
+            "template_zip_sha256": args.expected_template_sha256,
             "boot_contract": {
                 "loader": "official MiniLoaderAll.bin, copied unchanged",
                 "uboot": "official uboot.img, copied unchanged",
@@ -276,14 +285,14 @@ def main() -> int:
             "artifact_kind": "R76S-V2.0.0-RKDEV-CANDIDATE",
             "status": "CANDIDATE_STATIC_ONLY",
             "repository": "Taipeione/iStoreOS-R76S-Custom",
-            "source_commit": "3383d9f8a4398b0909bc3f83d1af2d72a3755a77",
-            "openwrt_version": "25.12.6",
-            "openwrt_commit": "64900e756efa667774214f9c6b17c113222e01f7",
-            "kernel_release": "6.12.112",
-            "target": "rockchip/armv8",
-            "device": "friendlyarm_nanopi-r76s",
+            "source_commit": source_info.get("source_commit", "3383d9f8a4398b0909bc3f83d1af2d72a3755a77"),
+            "openwrt_version": source_info.get("openwrt_version", "25.12.6"),
+            "openwrt_commit": source_info.get("openwrt_commit", "64900e756efa667774214f9c6b17c113222e01f7"),
+            "kernel_release": source_info.get("kernel_release", "6.12.112"),
+            "target": source_info.get("target", "rockchip/armv8"),
+            "device": source_info.get("device", "friendlyarm_nanopi-r76s"),
             "soc": "RK3576",
-            "template_zip_sha256": EXPECTED_TEMPLATE_ZIP_SHA256,
+            "template_zip_sha256": args.expected_template_sha256,
             "source_sysupgrade_sha256": actual_image,
             "hardware_boot_tested": "NOT TESTED",
             "emmc_write_performed": False,
