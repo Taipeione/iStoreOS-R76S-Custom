@@ -1,0 +1,195 @@
+{
+  "tool": "r76s-rkdev-gpt-audit",
+  "status": "BLOCKED",
+  "installer_emitted": false,
+  "template": {
+    "required_files": [
+      "MiniLoaderAll.bin",
+      "idbloader.img",
+      "uboot.img",
+      "parameter.txt",
+      "config.cfg",
+      "kernel.img",
+      "boot.img",
+      "resource.img",
+      "rootfs.img",
+      "userdata.img",
+      "opt.img",
+      "misc.img",
+      "dtbo.img",
+      "info.conf"
+    ],
+    "missing_files": [],
+    "info_conf": [
+      "title=FriendlyWrt 25.12",
+      "require-board=rk3576",
+      "version=20280806",
+      "os-id=friendlywrt25"
+    ],
+    "parameter": {
+      "FIRMWARE_VER": "14.0",
+      "MACHINE_MODEL": "RK3576",
+      "MACHINE_ID": "007",
+      "MANUFACTURER": "RK3576",
+      "MAGIC": "0x5041524B",
+      "ATAG": "0x00200800",
+      "MACHINE": "NanoPi5",
+      "CHECK_MASK": "0x80",
+      "PWR_HLD": "0,0,A,0,1",
+      "TYPE": "GPT"
+    },
+    "partitions": [
+      {
+        "name": "uboot",
+        "start_lba": 16384,
+        "size_sectors": 8192,
+        "filesystem_grow": false,
+        "end_lba": 24575,
+        "size_mib": 4
+      },
+      {
+        "name": "misc",
+        "start_lba": 24576,
+        "size_sectors": 8192,
+        "filesystem_grow": false,
+        "end_lba": 32767,
+        "size_mib": 4
+      },
+      {
+        "name": "dtbo",
+        "start_lba": 32768,
+        "size_sectors": 8192,
+        "filesystem_grow": false,
+        "end_lba": 40959,
+        "size_mib": 4
+      },
+      {
+        "name": "resource",
+        "start_lba": 40960,
+        "size_sectors": 32768,
+        "filesystem_grow": false,
+        "end_lba": 73727,
+        "size_mib": 16
+      },
+      {
+        "name": "kernel",
+        "start_lba": 73728,
+        "size_sectors": 81920,
+        "filesystem_grow": false,
+        "end_lba": 155647,
+        "size_mib": 40
+      },
+      {
+        "name": "boot",
+        "start_lba": 155648,
+        "size_sectors": 65536,
+        "filesystem_grow": false,
+        "end_lba": 221183,
+        "size_mib": 32
+      },
+      {
+        "name": "recovery",
+        "start_lba": 221184,
+        "size_sectors": 65536,
+        "filesystem_grow": false,
+        "end_lba": 286719,
+        "size_mib": 32
+      },
+      {
+        "name": "rootfs",
+        "start_lba": 286720,
+        "size_sectors": 2621440,
+        "filesystem_grow": false,
+        "end_lba": 2908159,
+        "size_mib": 1280
+      },
+      {
+        "name": "userdata",
+        "start_lba": 2908160,
+        "size_sectors": 3145728,
+        "filesystem_grow": true,
+        "end_lba": 6053887,
+        "size_mib": 1536
+      },
+      {
+        "name": "opt",
+        "start_lba": 6053888,
+        "size_sectors": null,
+        "filesystem_grow": true,
+        "end_lba": null,
+        "size_mib": null
+      }
+    ],
+    "layout_errors": [],
+    "config_missing_entries": [],
+    "config_entries_verified": true,
+    "sha256": {
+      "MiniLoaderAll.bin": "9e1609f84a166ed26b4fd8b51e7ed1ac8d3dc609afd8b2b366ec7cd5aab01bd3",
+      "idbloader.img": "ca21a83f50aa20de2202e1b18548b27634b483babb3257a4f4f1c2df15742d7f",
+      "uboot.img": "c2a7990a18aeabe9c8858ce7a1c469f79f7ce55f45465cdaf7c68a6bf22cc22f",
+      "parameter.txt": "12ac4a9c9d2ecafb592d6424c6f34b42039a8b1781996146e1e18f68ec3d9527",
+      "config.cfg": "5fe8e0f36ca27580704e37c0fe9b1ca57c9651f7e36c1ab5cd43c09c098b59f7",
+      "kernel.img": "74bb013172ddffea071fb7d69c5bbf9cf23ad8ee118f397bff1432baf9688d76",
+      "boot.img": "0364dc5b66a036eb9284320e9c39e8327a47fed4489efaafc2aa4535ca5ccc55",
+      "resource.img": "acd93d8801bbc50cd28b003407fb9648bac8993bda935900285f08ada4db9356",
+      "rootfs.img": "e9b720d619240c659e6f46e1de609ed2f29dba9ea058090571ee7cd76eda1dc6",
+      "userdata.img": "4647da3a5d23ea122f0c7c9a8e259cb6664cfa135c17bd05fffb4061fdc93e39",
+      "opt.img": "1caf01ed2dfb93027068277ad54f369453849a4c07abc6dce8e337fc703d1e1c",
+      "misc.img": "2aae7dc846aaf25f1cadf55f1666862046c6db9d65d84bdc07fa039dac405606",
+      "dtbo.img": "ed3fbba6c1c9fb234cca8f2ae1a1e319e89a1e8b749a591865854b7e9eaa666a",
+      "info.conf": "5bea17c00ca4ed26d8b641560ecc59673c543bb5b43fec99d4639907abc7ef83"
+    },
+    "boot_chain_markers": {
+      "miniloader_rk3576": true,
+      "miniloader_nanopi_m5": true,
+      "uboot_fit": true,
+      "uboot_nanopi_m5": true,
+      "kernel_friendlywrt_6_1": true,
+      "rootfs_android_sparse": true
+    }
+  },
+  "openwrt": {
+    "sha256": "285d73b3db511ad716721aa3d5599f4cab51fc69faecabd7baadf8eaed9e1097",
+    "size_bytes": null,
+    "partition_table": "MBR",
+    "partitions": [
+      {
+        "name": "mbr-p1",
+        "start_lba": 65536,
+        "size_sectors": 131072,
+        "filesystem_grow": false,
+        "end_lba": 196607,
+        "size_mib": 64
+      },
+      {
+        "name": "mbr-p2",
+        "start_lba": 262144,
+        "size_sectors": 1048576,
+        "filesystem_grow": false,
+        "end_lba": 1310719,
+        "size_mib": 512
+      }
+    ],
+    "kernel_markers": {
+      "ARM64 OpenWrt FIT": true,
+      "friendlyarm,nanopi-r76s": true,
+      "Linux-6.12.112": true
+    },
+    "rootfs_squashfs": true
+  },
+  "gates": {
+    "template_layout_non_overlapping": true,
+    "openwrt_is_r76s": true,
+    "same_partition_contract": false,
+    "same_kernel_contract": false,
+    "same_rootfs_contract": false,
+    "non_production_hardware_boot_test": false
+  },
+  "blocking_reasons": [
+    "Official template is GPT/multi-partition; OpenWrt artifact is MBR/two-partition.",
+    "Official template kernel/boot contract is FriendlyWrt Linux 6.1.141; target is OpenWrt Linux 6.12.112.",
+    "Official rootfs is Android sparse; target rootfs is OpenWrt SquashFS.",
+    "No reviewed conversion contract proves SPL/U-Boot/FIT/DTS/bootargs compatibility.",
+    "No non-production R76S boot test has been performed."
+  ]
+}
