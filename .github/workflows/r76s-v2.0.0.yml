@@ -328,7 +328,10 @@ jobs:
   tf-boot-test-artifact:
     name: TF Boot Test Artifact
     needs: openwrt-build
-    if: needs.openwrt-build.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.tf_boot_test == true
+    # Always run the static TF artifact audit after a successful build.  The
+    # manual input remains for compatibility, but a skipped test job must not
+    # be mistaken for a passing audit.  This job never claims board boot.
+    if: needs.openwrt-build.result == 'success'
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
