@@ -3,6 +3,7 @@
 
 import importlib.util
 import json
+import os
 import struct
 import sys
 import unittest
@@ -19,7 +20,13 @@ sys.modules[SPEC.name] = MODULE
 SPEC.loader.exec_module(MODULE)
 
 
-PACKAGE = ROOT / "outputs" / "rkdev-candidate" / "R76S-V2.0.0-RKDEV"
+PACKAGE = Path(os.environ.get(
+    "R76S_RKDEV_PACKAGE",
+    str(ROOT / "outputs" / "rkdev-candidate" / "R76S-V2.0.0-RKDEV"),
+))
+BOOT_SCRIPT = Path(os.environ["R76S_RKDEV_BOOT_SCRIPT"]) if os.environ.get(
+    "R76S_RKDEV_BOOT_SCRIPT"
+) else None
 
 
 class R76SRKDevPackageTests(unittest.TestCase):
@@ -27,6 +34,11 @@ class R76SRKDevPackageTests(unittest.TestCase):
         source = (Path("/private/tmp/r76s-extract-qhuy/p1/boot.scr")
                   if Path("/private/tmp/r76s-extract-qhuy/p1/boot.scr").exists()
                   else None)
+        if BOOT_SCRIPT is not None:
+            text = BOOT_SCRIPT.read_bytes()[64:].decode("ascii", "ignore")
+            self.assertIn("${devnum}:8 uuid", text)
+            self.assertIn("${devnum}:6 ${kernel_addr_r} kernel.img", text)
+            return
         if source is None:
             self.skipTest("Run #24 extraction cache is not present")
         result = MODULE.legacy_script(source.read_bytes())

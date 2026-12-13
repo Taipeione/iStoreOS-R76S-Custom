@@ -754,7 +754,13 @@ jobs:
             --source-build-info "$RELEASE/BuildInfo.json" \
             --output "$OUT"
           python3 scripts/r76s-rkdev-package-audit.py --template "$TEMPLATE" --package "$OUT"
-          python3 -m unittest scripts/test_r76s_rkdev_package.py
+          mkdir -p "$RUNNER_TEMP/rkdev/boot-files"
+          7z e -so "$OUT/boot.img" boot.scr > "$RUNNER_TEMP/rkdev/boot-files/boot.scr"
+          R76S_RKDEV_PACKAGE="$OUT" \
+          R76S_RKDEV_BOOT_SCRIPT="$RUNNER_TEMP/rkdev/boot-files/boot.scr" \
+            python3 -m unittest scripts/test_r76s_rkdev_package.py 2>&1 | tee "$RUNNER_TEMP/rkdev/package-tests.log"
+          grep -q '^OK$' "$RUNNER_TEMP/rkdev/package-tests.log"
+          ! grep -qi 'skipped' "$RUNNER_TEMP/rkdev/package-tests.log"
           (cd "$OUT" && zip -q -r "$RUNNER_TEMP/rkdev/R76S-V2.0.0-RKDEV.zip" .)
           sha256sum "$RUNNER_TEMP/rkdev/R76S-V2.0.0-RKDEV.zip" > "$RUNNER_TEMP/rkdev/R76S-V2.0.0-RKDEV.zip.sha256"
       - name: Run GPT and boot-contract evidence checks
@@ -772,20 +778,34 @@ jobs:
           set -e
           test "$GPT_RC" -eq 2
           cp "$RUNNER_TEMP/template/template.lock.verify" "$RUNNER_TEMP/audit/template.lock.verify"
-          cat > "$RUNNER_TEMP/audit/EMMC-INSTALL-AUDIT.md" <<EOF
+          TEMPLATE_SHA=$(sha256sum "$RUNNER_TEMP/rk3576-usb-friendlywrt-25.12-20260806.zip" | awk '{print $1}')
+          IMAGE_SHA=$(sha256sum "$IMAGE" | awk '{print $1}')
+          GPT_LAYOUT=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("PASS" if d["gates"]["template_layout_non_overlapping"] else "FAIL")' "$RUNNER_TEMP/audit/gpt-audit.json")
+          OPENWRT_R76S=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("PASS" if d["gates"]["openwrt_is_r76s"] else "FAIL")' "$RUNNER_TEMP/audit/gpt-audit.json")
+          BOOT_CONTRACT=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["status"])' "$RUNNER_TEMP/audit/gpt-audit.json")
+          cat > "$RUNNER_TEMP/audit/EMMC-INSTALL-AUDIT.md" <<'EOF'
           # eMMC Install Package Audit
 
           - Result: **PASS_STATIC_ONLY**
           - CI source: repository chunked copy reconstructed byte-for-byte.
-          - Official template SHA256: `$(sha256sum "$RUNNER_TEMP/rk3576-usb-friendlywrt-25.12-20260806.zip" | awk '{print $1}')`
-          - OpenWrt image SHA256: `$(sha256sum "$IMAGE" | awk '{print $1}')`
-          - GPT parameter and non-overlap audit: recorded in `gpt-audit.json`.
+          - Official template SHA256:
+          - OpenWrt image SHA256:
+          - GPT parameter and non-overlap audit:
+          - OpenWrt R76S marker audit:
+          - Official U-Boot/OpenWrt runtime boot contract status:
           - RKDevTool candidate package: generated and audited with the official Loader/U-Boot and locked parameter mapping.
-          - Candidate package ZIP: `R76S-V2.0.0-RKDEV.zip`.
+          - Candidate package ZIP: R76S-V2.0.0-RKDEV.zip.
           - HARDWARE BOOT TESTED: **NOT TESTED**
           - RELEASE_ELIGIBLE: **NO** (non-production board boot and write-boundary evidence are still required).
           - No eMMC/SPI operation was performed.
           EOF
+          sed -i "s#^- Official template SHA256:.*#- Official template SHA256: $TEMPLATE_SHA#" "$RUNNER_TEMP/audit/EMMC-INSTALL-AUDIT.md"
+          sed -i "s#^- OpenWrt image SHA256:.*#- OpenWrt image SHA256: $IMAGE_SHA#" "$RUNNER_TEMP/audit/EMMC-INSTALL-AUDIT.md"
+          sed -i "s#^- GPT parameter and non-overlap audit:.*#- GPT parameter and non-overlap audit: $GPT_LAYOUT#" "$RUNNER_TEMP/audit/EMMC-INSTALL-AUDIT.md"
+          sed -i "s#^- OpenWrt R76S marker audit:.*#- OpenWrt R76S marker audit: $OPENWRT_R76S#" "$RUNNER_TEMP/audit/EMMC-INSTALL-AUDIT.md"
+          sed -i "s#^- Official U-Boot/OpenWrt runtime boot contract status:.*#- Official U-Boot/OpenWrt runtime boot contract status: $BOOT_CONTRACT (static-only; hardware not tested)#" "$RUNNER_TEMP/audit/EMMC-INSTALL-AUDIT.md"
+          test -s "$RUNNER_TEMP/audit/EMMC-INSTALL-AUDIT.md"
+          ! grep -Eq 'SHA256: *$|recorded in *\.$|ZIP: *\.$' "$RUNNER_TEMP/audit/EMMC-INSTALL-AUDIT.md"
           cp "$RUNNER_TEMP/rkdev/R76S-V2.0.0-RKDEV.zip" "$RUNNER_TEMP/audit/"
           cp "$RUNNER_TEMP/rkdev/R76S-V2.0.0-RKDEV.zip.sha256" "$RUNNER_TEMP/audit/"
           cp "$RUNNER_TEMP/rkdev/R76S-V2.0.0-RKDEV/BuildInfo.json" "$RUNNER_TEMP/audit/"
