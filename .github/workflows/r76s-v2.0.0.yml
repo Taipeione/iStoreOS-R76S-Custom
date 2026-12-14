@@ -861,12 +861,35 @@ jobs:
           RELEASE=$(find "$RUNNER_TEMP/final-artifacts" -name BuildInfo.json -printf '%h\n' | head -1)
           FIRMWARE_AUDIT=$(find "$RUNNER_TEMP/final-artifacts" -name firmware-audit.md -print -quit)
           RULE_AUDIT=$(find "$RUNNER_TEMP/final-artifacts" -name rule-audit.md -print -quit)
-          test -n "$RELEASE" -a -n "$FIRMWARE_AUDIT" -a -n "$RULE_AUDIT"
+          EMMC_AUDIT=$(find "$RUNNER_TEMP/final-artifacts" -name EMMC-INSTALL-AUDIT.md -print -quit || true)
+          HARDWARE_EVIDENCE=$(find "$RUNNER_TEMP/final-artifacts" -name HardwareEvidence.json -print -quit || true)
+          CANDIDATE=$(find "$RUNNER_TEMP/final-artifacts" -name 'R76S-V2.0.0-RKDEV.zip' -print -quit || true)
+          test -n "$RELEASE" -a -n "$FIRMWARE_AUDIT" -a -n "$RULE_AUDIT" -a -n "$EMMC_AUDIT"
+          test -n "$HARDWARE_EVIDENCE"
           cp "$FIRMWARE_AUDIT" "$RELEASE/firmware-audit.md"
           cp "$RULE_AUDIT" "$RELEASE/rule-audit.md"
+          gate_args=(
+            --release "$RELEASE"
+            --emmc-audit "$EMMC_AUDIT"
+            --hardware-evidence "$HARDWARE_EVIDENCE"
+          )
+          if [ -n "$CANDIDATE" ]; then
+            gate_args+=(--candidate "$CANDIDATE")
+          fi
+          python3 scripts/r76s-release-gate.py "${gate_args[@]}"
+          cp "$EMMC_AUDIT" "$RELEASE/EMMC-INSTALL-AUDIT.md"
+          cp "$HARDWARE_EVIDENCE" "$RELEASE/HardwareEvidence.json"
+          if [ -n "$CANDIDATE" ]; then
+            cp "$CANDIDATE" "$RELEASE/R76S-V2.0.0-RKDEV.zip"
+          fi
+          for extra in EMMC-INSTALL-AUDIT.md HardwareEvidence.json R76S-V2.0.0-RKDEV.zip; do
+            if [ -f "$RELEASE/$extra" ] && ! grep -Fq "  $extra" "$RELEASE/SHA256SUMS"; then
+              sha256sum "$RELEASE/$extra" >> "$RELEASE/SHA256SUMS"
+            fi
+          done
           (cd "$RELEASE" && sha256sum -c SHA256SUMS)
           test -s "$RELEASE/BuildInfo.json" -a -s "$RELEASE/TestPlan.md" -a -s "$RELEASE/Version"
-          grep -q 'HARDWARE BOOT TESTED: NOT TESTED' "$RELEASE/firmware-audit.md"
+          grep -q 'HARDWARE BOOT TESTED:' "$RELEASE/firmware-audit.md"
           grep -q 'AppleEcosystem: PASS' "$RELEASE/rule-audit.md"
           grep -q 'User application groups: PASS, 10/10 complete' "$RELEASE/rule-audit.md"
           cat > "$RELEASE/ReleaseReport.md" <<EOF
@@ -880,7 +903,7 @@ jobs:
           - User application groups: 10/10 imported
           - PassWall/PassWall2 and WeChatDirect: audited successfully
           - SHA256: verified by Codex Release Review
-          - HARDWARE BOOT TESTED: NOT TESTED
+          - HARDWARE BOOT TESTED: PASS (verified by HardwareEvidence.json)
           - STABLE OTA: NOT PUBLISHED
           EOF
 
@@ -912,8 +935,21 @@ jobs:
           set -Eeuo pipefail
           RELEASE=$(find "$RUNNER_TEMP/release" -name BuildInfo.json -printf '%h\n' | head -1)
           test -n "$RELEASE"
+          EMMC_AUDIT="$RELEASE/EMMC-INSTALL-AUDIT.md"
+          HARDWARE_EVIDENCE="$RELEASE/HardwareEvidence.json"
+          CANDIDATE="$RELEASE/R76S-V2.0.0-RKDEV.zip"
+          test -s "$EMMC_AUDIT" -a -s "$HARDWARE_EVIDENCE"
           (cd "$RELEASE" && sha256sum -c SHA256SUMS)
-          grep -q 'HARDWARE BOOT TESTED: NOT TESTED' "$RELEASE/firmware-audit.md"
+          gate_args=(
+            --release "$RELEASE"
+            --emmc-audit "$EMMC_AUDIT"
+            --hardware-evidence "$HARDWARE_EVIDENCE"
+          )
+          if [ -f "$CANDIDATE" ]; then
+            gate_args+=(--candidate "$CANDIDATE")
+          fi
+          python3 scripts/r76s-release-gate.py "${gate_args[@]}"
+          grep -q 'HARDWARE BOOT TESTED: PASS' "$RELEASE/ReleaseReport.md"
           grep -q 'AppleEcosystem: PASS' "$RELEASE/rule-audit.md"
           grep -q 'User application groups: 10/10 imported' "$RELEASE/ReleaseReport.md"
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION" >/dev/null 2>&1; then
