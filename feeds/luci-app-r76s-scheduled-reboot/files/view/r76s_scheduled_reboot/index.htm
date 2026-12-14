@@ -1,0 +1,24 @@
+<%+header%>
+<h2>R76S 定时重启</h2>
+<p>计划使用路由器系统时区执行，默认关闭。停用后会立即删除本功能创建的 cron 任务。</p>
+<% if data.message and data.message ~= "" then %><div class="alert-message"><%=luci.util.pcdata(data.message)%></div><% end %>
+<p>当前系统时间：<strong><%=luci.util.pcdata(data.now)%></strong>；系统时区：<strong><%=luci.util.pcdata(data.timezone)%></strong></p>
+<p>当前状态：<strong><%=data.enabled and "已启用" or "已停用"%></strong>；下一次计划：<strong><%=luci.util.pcdata(data.next_run)%></strong></p>
+<form method="post" action="<%=luci.dispatcher.build_url('admin','system','r76s_scheduled_reboot','save')%>">
+  <input type="hidden" name="token" value="<%=luci.util.pcdata(luci.dispatcher.context.authtoken)%>" />
+  <div class="cbi-value"><label class="cbi-value-title">定时重启</label><div class="cbi-value-field"><select name="enabled"><option value="0"<%=not data.enabled and ' selected="selected"' or ''%>>关闭</option><option value="1"<%=data.enabled and ' selected="selected"' or ''%>>开启</option></select></div></div>
+  <div class="cbi-value"><label class="cbi-value-title">模式</label><div class="cbi-value-field"><select name="mode"><option value="daily"<%=data.mode == 'daily' and ' selected="selected"' or ''%>>每天</option><option value="weekly"<%=data.mode == 'weekly' and ' selected="selected"' or ''%>>每周</option></select></div></div>
+  <div class="cbi-value"><label class="cbi-value-title">星期（每周模式可多选）</label><div class="cbi-value-field">
+    <% local days = {'星期日','星期一','星期二','星期三','星期四','星期五','星期六'}; for i, label in ipairs(days) do local day = i - 1 %><label style="margin-right:1em"><input type="checkbox" name="weekday" value="<%=day%>"<%=data.weekday[day] and ' checked="checked"' or ''%> /> <%=label%></label><% end %>
+  </div></div>
+  <div class="cbi-value"><label class="cbi-value-title">小时</label><div class="cbi-value-field"><input type="number" name="hour" min="0" max="23" value="<%=data.hour%>" /></div></div>
+  <div class="cbi-value"><label class="cbi-value-title">分钟</label><div class="cbi-value-field"><input type="number" name="minute" min="0" max="59" value="<%=data.minute%>" /></div></div>
+  <div class="cbi-page-actions"><button class="cbi-button cbi-button-apply" type="submit">保存并更新计划</button></div>
+</form>
+<hr />
+<form method="post" action="<%=luci.dispatcher.build_url('admin','system','r76s_scheduled_reboot','reboot')%>" onsubmit="return confirm('设备将立即重启并暂时断开网络，确定继续吗？');">
+  <input type="hidden" name="token" value="<%=luci.util.pcdata(luci.dispatcher.context.authtoken)%>" />
+  <input type="hidden" name="confirm" value="1" />
+  <button class="cbi-button cbi-button-reset" type="submit">立即重启</button>
+</form>
+<%+footer%>

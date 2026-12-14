@@ -1,0 +1,6 @@
+config scheduled_reboot 'main'
+	option enabled '0'
+	option mode 'daily'
+	option weekdays '1'
+	option hour '3'
+	option minute '0'

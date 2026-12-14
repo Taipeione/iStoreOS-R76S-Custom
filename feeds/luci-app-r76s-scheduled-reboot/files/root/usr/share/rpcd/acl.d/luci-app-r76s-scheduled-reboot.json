@@ -1,0 +1,15 @@
+{
+  "luci-app-r76s-scheduled-reboot": {
+    "description": "Manage the authenticated R76S scheduled reboot page",
+    "read": {
+      "ubus": {
+        "uci": [ "get" ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "uci": [ "set", "add", "delete", "commit" ]
+      }
+    }
+  }
+}

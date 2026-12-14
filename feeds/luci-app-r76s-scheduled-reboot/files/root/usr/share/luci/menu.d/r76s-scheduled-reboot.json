@@ -1,0 +1,8 @@
+{
+  "admin/system/r76s_scheduled_reboot": {
+    "title": "定时重启",
+    "order": 92,
+    "action": { "type": "call", "module": "luci.controller.r76s_scheduled_reboot", "function": "action_index" },
+    "depends": { "acl": [ "luci-app-r76s-scheduled-reboot" ] }
+  }
+}

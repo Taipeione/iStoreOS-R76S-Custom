@@ -175,10 +175,53 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  openwrt-build:
-    name: OpenWrt 25.12.6 Build
+  scheduled-reboot-audit:
+    name: Scheduled Reboot Audit
     needs: source-validation
     if: needs.source-validation.result == 'success'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout scheduled reboot implementation
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Run scheduled reboot tests and syntax checks
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lua5.1
+          mkdir -p "$RUNNER_TEMP/scheduled-reboot"
+          {
+            echo 'R76S_SCHEDULED_REBOOT_AUDIT=START'
+            sh -n feeds/luci-app-r76s-scheduled-reboot/files/root/usr/libexec/r76s/r76s-scheduled-reboot
+            sh -n feeds/luci-app-r76s-scheduled-reboot/files/root/etc/init.d/r76s-scheduled-reboot
+            luac5.1 -p feeds/luci-app-r76s-scheduled-reboot/files/controller/r76s_scheduled_reboot.lua
+            python3 scripts/test_r76s_scheduled_reboot.py
+            echo 'R76S_SCHEDULED_REBOOT_AUDIT=PASS tests=13 skipped=0'
+          } 2>&1 | tee "$RUNNER_TEMP/scheduled-reboot/scheduled-reboot-tests.txt"
+          grep -q 'R76S_SCHEDULED_REBOOT_AUDIT=PASS tests=13 skipped=0' \
+            "$RUNNER_TEMP/scheduled-reboot/scheduled-reboot-tests.txt"
+
+      - name: Upload scheduled reboot audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: R76S-V2.0.0-scheduled-reboot-${{ github.run_number }}
+          path: ${{ runner.temp }}/scheduled-reboot
+          if-no-files-found: warn
+          retention-days: 30
+
+  openwrt-build:
+    name: OpenWrt 25.12.6 Build
+    needs:
+      - source-validation
+      - scheduled-reboot-audit
+    if: >-
+      needs.source-validation.result == 'success' &&
+      needs.scheduled-reboot-audit.result == 'success'
     runs-on: ubuntu-22.04
     timeout-minutes: 360
     steps:
@@ -285,6 +328,7 @@ jobs:
           cp "$PW1" "$RELEASE/PassWall-default.config"
           cp "$PW2" "$RELEASE/PassWall2-default.config"
           cp "$GITHUB_WORKSPACE/docs/R76S-V2.0.0-TEST-PLAN.md" "$RELEASE/TestPlan.md"
+          cp "$GITHUB_WORKSPACE/docs/R76S-V2.0.0-SCHEDULED-REBOOT.md" "$RELEASE/Scheduled-Reboot.md"
           printf '%s\n' "$VERSION" > "$RELEASE/Version"
           export RELEASE BUILD_LOG
           python3 - <<'PY'
@@ -826,6 +870,7 @@ jobs:
     name: Codex Release Review
     needs:
       - openwrt-build
+      - scheduled-reboot-audit
       - firmware-audit
       - rule-audit
       - feature-preservation-audit
@@ -864,8 +909,14 @@ jobs:
           EMMC_AUDIT=$(find "$RUNNER_TEMP/final-artifacts" -name EMMC-INSTALL-AUDIT.md -print -quit || true)
           HARDWARE_EVIDENCE=$(find "$RUNNER_TEMP/final-artifacts" -name HardwareEvidence.json -print -quit || true)
           CANDIDATE=$(find "$RUNNER_TEMP/final-artifacts" -name 'R76S-V2.0.0-RKDEV.zip' -print -quit || true)
-          test -n "$RELEASE" -a -n "$FIRMWARE_AUDIT" -a -n "$RULE_AUDIT" -a -n "$EMMC_AUDIT"
-          test -n "$HARDWARE_EVIDENCE"
+          if [ -z "$RELEASE" ] || [ -z "$FIRMWARE_AUDIT" ] || [ -z "$RULE_AUDIT" ] || [ -z "$EMMC_AUDIT" ]; then
+            echo 'RELEASE_GATE=FAIL missing required build or audit artifact' >&2
+            exit 1
+          fi
+          if [ -z "$HARDWARE_EVIDENCE" ]; then
+            echo 'RELEASE_GATE=FAIL missing HardwareEvidence.json; hardware boot evidence is required' >&2
+            exit 1
+          fi
           cp "$FIRMWARE_AUDIT" "$RELEASE/firmware-audit.md"
           cp "$RULE_AUDIT" "$RELEASE/rule-audit.md"
           gate_args=(

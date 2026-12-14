@@ -1,0 +1,121 @@
+#!/bin/sh
+# R76S scheduled reboot manager. Configuration is opt-in and cron is managed
+# as one atomic, uniquely marked block.
+
+set -eu
+
+CONFIG_NAME="${R76S_REBOOT_CONFIG_NAME:-r76s_reboot}"
+CRONTAB="${R76S_REBOOT_CRONTAB:-/etc/crontabs/root}"
+CRON_INIT="${R76S_REBOOT_CRON_INIT:-/etc/init.d/cron}"
+LOGGER="${R76S_REBOOT_LOGGER:-logger}"
+REBOOT_BIN="${R76S_REBOOT_BIN:-/sbin/reboot}"
+BEGIN='# BEGIN R76S-SCHEDULED-REBOOT'
+END='# END R76S-SCHEDULED-REBOOT'
+COMMAND='/usr/libexec/r76s/r76s-scheduled-reboot run'
+
+uci_get() {
+	uci -q get "$CONFIG_NAME.main.$1" 2>/dev/null || true
+}
+
+valid_number() {
+	case "$1" in
+		''|*[!0-9]*) return 1 ;;
+		*) [ "$1" -ge "$2" ] && [ "$1" -le "$3" ] 2>/dev/null ;;
+	esac
+}
+
+normalize_weekdays() {
+	value="$1"
+	[ -n "$value" ] || return 1
+	old_ifs=$IFS
+	IFS=,
+	result=''
+	for day in $value; do
+		case "$day" in
+			0|1|2|3|4|5|6) ;;
+			*) IFS=$old_ifs; return 1 ;;
+		esac
+		case ",$result," in
+			*,"$day",*) ;;
+			*) result=${result:+"$result,"}$day ;;
+		esac
+	done
+	IFS=$old_ifs
+	[ -n "$result" ] || return 1
+	normalized=''
+	for day in 0 1 2 3 4 5 6; do
+		case ",$result," in
+			*,"$day",*) normalized=${normalized:+"$normalized,"}$day ;;
+		esac
+	done
+	printf '%s\n' "$normalized"
+}
+
+read_settings() {
+	enabled=$(uci_get enabled)
+	mode=$(uci_get mode)
+	hour=$(uci_get hour)
+	minute=$(uci_get minute)
+	weekdays=$(uci_get weekdays)
+	[ "$enabled" = 0 ] || [ "$enabled" = 1 ] || return 1
+	[ "$mode" = daily ] || [ "$mode" = weekly ] || return 1
+	valid_number "$hour" 0 23 || return 1
+	valid_number "$minute" 0 59 || return 1
+	if [ "$mode" = weekly ]; then
+		weekdays=$(normalize_weekdays "$weekdays") || return 1
+	else
+		weekdays='*'
+	fi
+}
+
+write_crontab() {
+	mkdir -p "$(dirname "$CRONTAB")"
+	tmp=$(mktemp "${CRONTAB}.tmp.XXXXXX") || return 1
+	trap 'rm -f "$tmp"' EXIT INT TERM
+	if [ -f "$CRONTAB" ]; then
+		awk -v begin="$BEGIN" -v end="$END" '
+			$0 == begin { skip=1; next }
+			$0 == end { skip=0; next }
+			!skip { print }
+		' "$CRONTAB" > "$tmp"
+	fi
+	if [ "$enabled" = 1 ]; then
+		printf '%s\n%s %s * * %s %s\n%s\n' \
+			"$BEGIN" "$minute" "$hour" "$weekdays" "$COMMAND" "$END" >> "$tmp"
+	fi
+	chmod 600 "$tmp"
+	mv -f "$tmp" "$CRONTAB"
+	trap - EXIT INT TERM
+	"$CRON_INIT" restart >/dev/null 2>&1 || return 1
+}
+
+sync_schedule() {
+	read_settings || {
+		"$LOGGER" -t r76s-scheduled-reboot 'invalid schedule configuration; cron unchanged'
+		return 1
+	}
+	write_crontab || {
+		"$LOGGER" -t r76s-scheduled-reboot 'unable to update cron schedule'
+		return 1
+	}
+	if [ "$enabled" = 1 ]; then
+		"$LOGGER" -t r76s-scheduled-reboot "schedule synchronized: $mode $hour:$minute $weekdays"
+	else
+		"$LOGGER" -t r76s-scheduled-reboot 'schedule disabled and cron entry removed'
+	fi
+}
+
+run_reboot() {
+	"$LOGGER" -t r76s-scheduled-reboot 'scheduled reboot executing'
+	(
+		sleep 1
+		"$REBOOT_BIN"
+	) >/dev/null 2>&1 &
+}
+
+case "${1:-}" in
+	sync) sync_schedule ;;
+	run) run_reboot ;;
+	manual) run_reboot ;;
+	*) echo "usage: $0 {sync|run|manual}" >&2; exit 2 ;;
+esac
