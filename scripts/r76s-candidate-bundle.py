@@ -144,6 +144,7 @@ def assemble(
                 "R76S-V2.0.0-RKDEV-RECOVERY-GUIDE.md",
                 "R76S-V2.0.0-RKDEV-HARDWARE-TESTPLAN.md",
                 "R76S-V2.0.0-SCHEDULED-REBOOT.md",
+                "R76S-V2.0.0-PROJECT-PROGRESS.md",
             ),
         )
 
