@@ -24,6 +24,9 @@ class CandidateBundleTests(unittest.TestCase):
         self.release = self.artifacts / "cloud-build" / "R76S-V2.0.0"
         self.release.mkdir(parents=True)
         (self.release / "firmware.img.gz").write_bytes(b"firmware")
+        (self.release / "firmware.manifest").write_text(
+            "base-files - 1\nluci-app-r76s-scheduled-reboot - 1\n"
+        )
         (self.release / "TestPlan.md").write_text("test plan\n")
         (self.release / "Version").write_text("R76S-V2.0.0\n")
         (self.release / "BuildInfo.json").write_text(json.dumps({

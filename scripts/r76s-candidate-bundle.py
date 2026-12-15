@@ -79,6 +79,18 @@ def verify_sums(output: Path) -> None:
             fail(f"SHA256 mismatch: {name}")
 
 
+def verify_scheduled_reboot_manifest(output: Path) -> None:
+    manifests = sorted(output.glob("*.manifest"))
+    if not manifests:
+        fail("firmware manifest missing; cannot verify scheduled reboot integration")
+    package = "luci-app-r76s-scheduled-reboot"
+    if not any(
+        any(line.split(" - ", 1)[0].strip() == package for line in path.read_text(errors="replace").splitlines())
+        for path in manifests
+    ):
+        fail(f"firmware manifest does not contain {package}")
+
+
 def assemble(
     artifacts: Path,
     output: Path,
@@ -162,6 +174,7 @@ Formal GitHub Release: not created.
     )
     write_sums(output)
     verify_sums(output)
+    verify_scheduled_reboot_manifest(output)
     required = ("BuildInfo.json", "SHA256SUMS", "CandidateStatus.md", "TestPlan.md")
     for name in required:
         if not (output / name).is_file():
