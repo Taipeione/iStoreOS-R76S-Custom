@@ -14,6 +14,21 @@ on:
         required: false
         type: boolean
         default: false
+      candidate_only:
+        description: 'Package a candidate from an existing successful cloud run without rebuilding'
+        required: false
+        type: boolean
+        default: false
+      source_run:
+        description: 'Existing successful run ID used for candidate packaging'
+        required: false
+        type: string
+        default: ''
+      source_run_number:
+        description: 'Existing successful run number used for artifact names'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -35,6 +50,7 @@ env:
 jobs:
   source-validation:
     name: Source Validation
+    if: github.event_name != 'workflow_dispatch' || inputs.candidate_only != true
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
@@ -863,6 +879,87 @@ jobs:
         with:
           name: R76S-V2.0.0-emmc-install-audit-${{ github.run_number }}
           path: ${{ runner.temp }}/audit
+          if-no-files-found: error
+          retention-days: 90
+
+  candidate-artifact:
+    name: Candidate Artifact
+    needs:
+      - source-validation
+      - scheduled-reboot-audit
+      - openwrt-build
+      - firmware-audit
+      - rule-audit
+      - feature-preservation-audit
+      - configuration-migration-audit
+      - ota-compatibility-audit
+      - login-security-audit
+      - recovery-audit
+      - emmc-install-audit
+    if: >-
+      always() && (
+        (
+          github.event_name != 'workflow_dispatch' &&
+          needs.source-validation.result == 'success' &&
+          needs.scheduled-reboot-audit.result == 'success' &&
+          needs.openwrt-build.result == 'success' &&
+          needs.firmware-audit.result == 'success' &&
+          needs.rule-audit.result == 'success' &&
+          needs.feature-preservation-audit.result == 'success' &&
+          needs.configuration-migration-audit.result == 'success' &&
+          needs.ota-compatibility-audit.result == 'success' &&
+          needs.login-security-audit.result == 'success' &&
+          needs.recovery-audit.result == 'success' &&
+          needs.emmc-install-audit.result == 'success'
+        ) || (
+          github.event_name == 'workflow_dispatch' &&
+          inputs.candidate_only == true &&
+          inputs.source_run != '' &&
+          inputs.source_run_number != ''
+        )
+      )
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout candidate packaging tools and delivery documents
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Download artifacts from the existing successful run
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.source_run || github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          pattern: R76S-V2.0.0-*-${{ inputs.source_run_number || github.run_number }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/source-artifacts
+
+      - name: Assemble and verify static-only candidate bundle
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/r76s-candidate-bundle.py \
+            --artifacts "$RUNNER_TEMP/source-artifacts" \
+            --repo "$GITHUB_WORKSPACE" \
+            --output "$RUNNER_TEMP/candidate" \
+            --source-run "${{ inputs.source_run || github.run_id }}" \
+            --source-run-number "${{ inputs.source_run_number || github.run_number }}"
+          (cd "$RUNNER_TEMP/candidate" && sha256sum -c SHA256SUMS)
+          grep -q '^CANDIDATE_STATIC_ONLY$' \
+            "$RUNNER_TEMP/candidate/CandidateStatus.md"
+          grep -q '^HARDWARE BOOT TESTED: NOT TESTED$' \
+            "$RUNNER_TEMP/candidate/CandidateStatus.md"
+          grep -q '^RELEASE_ELIGIBLE: NO$' \
+            "$RUNNER_TEMP/candidate/CandidateStatus.md"
+          test ! -e "$RUNNER_TEMP/candidate/HardwareEvidence.json"
+
+      - name: Upload static-only candidate firmware bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: R76S-V2.0.0-candidate-${{ inputs.source_run_number || github.run_number }}
+          path: ${{ runner.temp }}/candidate
           if-no-files-found: error
           retention-days: 90
 
