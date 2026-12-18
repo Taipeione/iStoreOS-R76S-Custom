@@ -65,6 +65,37 @@ class DiskTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gpt.layout(f,SECTORS)
 
+    def test_interruption_requires_external_recovery(self):
+        # No block device argument. An independent copy models a lab rescue host.
+        with tempfile.TemporaryFile() as f, tempfile.TemporaryDirectory() as tmp:
+            disk(f)
+            before = gpt.layout(f,SECTORS)
+            offsets = [start*512 for _,start in gpt.LAYOUT]
+            for i, offset in enumerate(offsets):
+                f.seek(offset)
+                f.write(bytes([i+1])*4096)
+            def read_region(i):
+                f.seek(offsets[i])
+                return f.read(4096)
+            original = [read_region(i) for i in range(10)]
+            rescue = Path(tmp)
+            for i in (5,7):
+                (rescue/str(i)).write_bytes(original[i])
+            for stop in (1,2,3,4):
+                for step,i in enumerate((7,7,5,5),1):
+                    f.seek(offsets[i]+((step-1)%2)*2048)
+                    f.write(b"N"*2048)
+                    if step==stop:
+                        f.flush()
+                        os.fsync(f.fileno())
+                        break
+                self.assertEqual(gpt.layout(f,SECTORS),before)
+                self.assertNotEqual(read_region(7),original[7])
+                for i in (5,7):
+                    f.seek(offsets[i])
+                    f.write((rescue/str(i)).read_bytes())
+                self.assertEqual([read_region(i) for i in range(10)],original)
+
     def test_signed_rehearsal(self):
         with tempfile.TemporaryDirectory() as temp:
             base = Path(temp)
@@ -84,6 +115,16 @@ class DiskTests(unittest.TestCase):
             def sign():
                 (base/"metadata").write_text(json.dumps(info))
                 ssl("pkeyutl","-sign","-inkey","private","-rawin","-in","metadata","-out","signature")
+            info["device"]="wrong-board"
+            sign()
+            with zipfile.ZipFile(package,"w") as z:
+                for name in gpt.SIZES:
+                    z.writestr(name,b"wrong")
+                for name in ("metadata","signature"):
+                    z.write(base/name,name)
+            with self.assertRaisesRegex(ValueError,"target mismatch"):
+                gpt.verify(package,base/"public")
+            info["device"]=gpt.BOARD
             sign()
             with zipfile.ZipFile(package,"w",zipfile.ZIP_DEFLATED) as z:
                 for n in gpt.SIZES:
