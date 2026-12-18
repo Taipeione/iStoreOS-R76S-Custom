@@ -875,4 +875,11 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
 })();
 </script>
 
+<h3>R76S GPT 升级预检</h3>
+<p>仅验证签名和兼容性。恢复验证尚未完成，上传后不安装、不重启。</p>
+<form method="post" enctype="multipart/form-data" action="<%=luci.dispatcher.build_url('admin','system','r76s_updater','gpt')%>">
+<input type="hidden" name="token" value="<%=luci.util.pcdata(luci.dispatcher.context.authtoken)%>">
+<select name="mode"><option value="keep">保留配置</option><option value="clean">清空配置</option></select>
+<input type="file" name="image" required><button type="submit">上传并验证</button>
+</form>
 <%+footer%>

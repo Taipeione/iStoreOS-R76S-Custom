@@ -226,6 +226,7 @@ local function transaction_body()
         assert(call('/sbin/sysupgrade -T '..q(image)),'sysupgrade -T 校验失败')
         persist({phase='verified',version=m.version,size=m.size})
         if phase=='install' then
+            assert(call('/usr/libexec/r76s/gpt.py legacy'), '禁止跨布局写入或无法确认启动盘')
             local boot=read('/tmp/.bootdisk'):match('DEVNAME=([^\r\n]+)')
             assert(boot=='mmcblk0' or boot=='mmcblk2','启动盘识别失败')
             local uuid=read('/proc/cmdline'):match('root=PARTUUID=([%w%-]+)')

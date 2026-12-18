@@ -308,6 +308,7 @@ jobs:
             "$RUNNER_TEMP/smartdns-runtime"
           mkdir -p package/r76s
           cp -a "$GITHUB_WORKSPACE/feeds/." package/r76s/
+          cp "$GITHUB_WORKSPACE/config/ota-public.pem" package/r76s/luci-app-r76s-updater/files/ota-public.pem
           cp -a "$GITHUB_WORKSPACE/files/." .
           # The clean-image root credential is supplied as a GitHub Actions
           # secret containing a crypt(3) hash. Never echo it, include it in
@@ -339,12 +340,16 @@ jobs:
             "$RUNNER_TEMP/r76s-app-rules.json" "$PW1" "$PW2"
           cp "$GITHUB_WORKSPACE/config/R76S-V2.config" .config
           make defconfig
+          grep -Fx 'CONFIG_PACKAGE_luci-app-r76s-updater=y' .config
+          grep -Fx 'CONFIG_PACKAGE_python3=y' .config
           echo 'BUILD_STAGE=target-kernel-and-packages-rootfs-firmware'
           make -j"$R76S_JOBS" V=s
           IMAGE_DIR="bin/targets/rockchip/armv8"
           test -d "$IMAGE_DIR"
           find "$IMAGE_DIR" -maxdepth 1 -type f \( -name '*nanopi-r76s*' -o -name '*friendlyarm*' \) -exec cp -a {} "$RELEASE/" \;
           test -n "$(find "$RELEASE" -type f -name '*.img*' -print -quit)"
+          grep -E '^luci-app-r76s-updater - ' "$RELEASE"/*.manifest
+          grep -E '^python3 - ' "$RELEASE"/*.manifest
           cp "$RUNNER_TEMP/domain-rule-audit.md" "$RELEASE/domain-rule-audit.md"
           cp "$RUNNER_TEMP/r76s-app-rules.json" "$RELEASE/r76s-app-rules.json"
           cp "$GITHUB_WORKSPACE/config/rules/r76s-rules.json" "$RELEASE/baseline-rules.json"
@@ -824,6 +829,8 @@ jobs:
             --source-build-info "$RELEASE/BuildInfo.json" \
             --output "$OUT"
           python3 scripts/r76s-rkdev-package-audit.py --template "$TEMPLATE" --package "$OUT"
+          R76S_GPT_INPUT="$OUT" python3 -m unittest scripts.test_r76s_gpt -v 2>&1 | tee "$RUNNER_TEMP/rkdev/gpt-tests.log"
+          grep -Fx OK "$RUNNER_TEMP/rkdev/gpt-tests.log"
           mkdir -p "$RUNNER_TEMP/rkdev/boot-files"
           7z e -so "$OUT/boot.img" boot.scr > "$RUNNER_TEMP/rkdev/boot-files/boot.scr"
           R76S_RKDEV_PACKAGE="$OUT" \
@@ -847,6 +854,7 @@ jobs:
           GPT_RC=$?
           set -e
           test "$GPT_RC" -eq 2
+          cp "$RUNNER_TEMP/rkdev/gpt-tests.log" "$RUNNER_TEMP/audit/"
           cp "$RUNNER_TEMP/template/template.lock.verify" "$RUNNER_TEMP/audit/template.lock.verify"
           TEMPLATE_SHA=$(sha256sum "$RUNNER_TEMP/rk3576-usb-friendlywrt-25.12-20260806.zip" | awk '{print $1}')
           IMAGE_SHA=$(sha256sum "$IMAGE" | awk '{print $1}')

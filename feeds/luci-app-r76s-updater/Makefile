@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-r76s-updater
 PKG_VERSION:=1.4.1
-PKG_RELEASE:=6
+PKG_RELEASE:=7
 PKGARCH:=all
 
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
@@ -14,7 +14,7 @@ define Package/luci-app-r76s-updater
   CATEGORY:=LuCI
   SUBMENU:=3. Applications
   TITLE:=R76S Firmware and Component Online Updater
-  DEPENDS:=+luci-base +luci-lib-jsonc +lua +curl +ca-bundle +ca-certificates +apk-mbedtls +r76s-core
+  DEPENDS:=+luci-base +luci-lib-jsonc +lua +curl +ca-bundle +ca-certificates +apk-mbedtls +r76s-core +python3 +openssl-util
 endef
 
 define Package/luci-app-r76s-updater/description
@@ -43,6 +43,8 @@ define Package/luci-app-r76s-updater/install
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_DIR) $(1)/usr/share/r76s
 
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/gpt.py $(1)/usr/libexec/r76s/gpt.py
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/ota-public.pem $(1)/usr/share/r76s/ota-public.pem
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/controller/r76s_updater.lua $(1)/usr/lib/lua/luci/controller/r76s_updater.lua
 	$(CP) $(PKG_BUILD_DIR)/view/r76s_updater/* $(1)/usr/lib/lua/luci/view/r76s_updater/
 

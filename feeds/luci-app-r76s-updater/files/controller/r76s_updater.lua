@@ -18,6 +18,7 @@ function index()
 
     local fw = entry({"admin", "system", "r76s_updater", "firmware"}, call("action_firmware"), _("固件升级"), 10)
     fw.dependent = false
+    entry({"admin","system","r76s_updater","gpt"}, post("api_gpt")).leaf = true
 
     local comp = entry({"admin", "system", "r76s_updater", "components"}, call("action_components"), _("组件升级"), 20)
     comp.dependent = false
@@ -581,4 +582,40 @@ function api_restore()
         return
     end
     json_reply({ok=true, message="配置已恢复；建议重启设备使网络、DNS 和服务状态完全生效。"})
+end
+
+function api_gpt()
+    local ctx = require("luci.dispatcher").context
+    if ctx.authuser ~= "root" or not ctx.authtoken then
+        http.status(403, "Forbidden")
+        return
+    end
+    local dir = trim(sys.exec("umask 077; mktemp -d /tmp/r76s-gpt.XXXXXXXX"))
+    if not dir:match("^/tmp/r76s%-gpt%.%w+$") then http.status(503,"Temporary storage unavailable"); return end
+    local path = dir .. "/image"
+    local file = io.open(path,"wb")
+    local size, bad, done = 0, false, false
+    local ok, message = pcall(function()
+        assert(file)
+        http.setfilehandler(function(meta,chunk,eof)
+            if done or meta.name ~= "image" then bad=true end
+            size = size + #(chunk or "")
+            if size > 256*1024*1024 then bad=true end
+            if not bad and chunk and not file:write(chunk) then bad=true end
+            if eof then done=true end
+        end)
+        local mode = http.formvalue("mode")
+        assert(http.formvalue("token")==ctx.authtoken and (mode=="keep" or mode=="clean"))
+        assert(file:close())
+        file=nil
+        assert(not bad and done and size>0)
+        local rc, out = run_with_rc("/usr/libexec/r76s/gpt.py verify "..path.." "..mode)
+        assert(rc==0)
+        return out
+    end)
+    if file then file:close() end
+    fs.unlink(path)
+    fs.rmdir(dir)
+    http.prepare_content("text/plain; charset=utf-8")
+    http.write(ok and message or "预检失败，未写入。请检查授权、存储布局、空间和签名。")
 end
