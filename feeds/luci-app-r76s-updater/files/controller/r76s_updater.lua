@@ -593,6 +593,8 @@ function api_gpt()
     local dir = trim(sys.exec("umask 077; mktemp -d /tmp/r76s-gpt.XXXXXXXX"))
     if not dir:match("^/tmp/r76s%-gpt%.%w+$") then http.status(503,"Temporary storage unavailable"); return end
     local path = dir .. "/image"
+    local free = tonumber(sys.exec("df -Pk /tmp | awk 'END {print $4}'")) or 0
+    local limit = math.min(256*1024*1024,free*1024-96*1024*1024)
     local file = io.open(path,"wb")
     local size, bad, done = 0, false, false
     local ok, message = pcall(function()
@@ -600,7 +602,7 @@ function api_gpt()
         http.setfilehandler(function(meta,chunk,eof)
             if done or meta.name ~= "image" then bad=true end
             size = size + #(chunk or "")
-            if size > 256*1024*1024 then bad=true end
+            if size > limit then bad=true end
             if not bad and chunk and not file:write(chunk) then bad=true end
             if eof then done=true end
         end)

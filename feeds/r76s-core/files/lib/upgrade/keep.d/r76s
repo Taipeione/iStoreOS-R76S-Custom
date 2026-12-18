@@ -20,3 +20,4 @@
 /etc/adguardhome/
 /etc/r76s/
 /etc/r76s-ip6-guard/
+/etc/config/r76s_reboot

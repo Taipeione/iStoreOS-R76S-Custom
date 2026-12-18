@@ -836,6 +836,9 @@ jobs:
           python3 scripts/r76s-rkdev-package-audit.py --template "$TEMPLATE" --package "$OUT"
           R76S_GPT_INPUT="$OUT" python3 -m unittest scripts.test_r76s_gpt -v 2>&1 | tee "$RUNNER_TEMP/rkdev/gpt-tests.log"
           grep -Fx OK "$RUNNER_TEMP/rkdev/gpt-tests.log"
+          python3 scripts/r76s_recovery_lab.py "$OUT" "$RUNNER_TEMP/recovery-lab" | tee "$RUNNER_TEMP/rkdev/recovery.log"
+          cp "$RUNNER_TEMP/rkdev/recovery.log" "$RUNNER_TEMP/recovery-lab/"
+          (cd "$RUNNER_TEMP/recovery-lab" && sha256sum LAB.pem *.zip *.json recovery.log > SHA256SUMS && sha256sum -c SHA256SUMS)
           mkdir -p "$RUNNER_TEMP/rkdev/boot-files"
           7z e -so "$OUT/boot.img" boot.scr > "$RUNNER_TEMP/rkdev/boot-files/boot.scr"
           R76S_RKDEV_PACKAGE="$OUT" \
@@ -845,6 +848,11 @@ jobs:
           ! grep -qi 'skipped' "$RUNNER_TEMP/rkdev/package-tests.log"
           (cd "$OUT" && zip -q -r "$RUNNER_TEMP/rkdev/R76S-V2.0.0-RKDEV.zip" .)
           (cd "$RUNNER_TEMP/rkdev" && sha256sum R76S-V2.0.0-RKDEV.zip > R76S-V2.0.0-RKDEV.zip.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: R76S-V2.0.0-GPT-LAB-${{ github.run_number }}
+          path: ${{ runner.temp }}/recovery-lab
+          if-no-files-found: error
       - name: Run GPT and boot-contract evidence checks
         run: |
           set -Eeuo pipefail

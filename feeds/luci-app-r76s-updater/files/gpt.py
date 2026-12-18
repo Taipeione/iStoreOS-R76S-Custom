@@ -86,11 +86,52 @@ def verify(package,key):
                 h = hashlib.sha256()
                 head = stream.read(4096)
                 check(head[:4]==b"hsqs" if name=="rootfs.img" else head[1080:1082]==b"\x53\xef","filesystem")
+                if name=="rootfs.img":
+                    info["overlay_offset"] = overlay_offset(head)
                 h.update(head)
                 for chunk in iter(lambda:stream.read(1<<20),b""):
                     h.update(chunk)
                 check(h.hexdigest()==info["sha256"][name],"payload hash")
         return info
+
+
+CONFIGS = ("network","dhcp","firewall","passwall","passwall2","smartdns","r76s_reboot",
+           "r76s","r76s_ip_policy","ddns","dockerd","adguardhome","chinadns-ng")
+FILES = ["etc/config/"+n for n in CONFIGS]+["etc/adguardhome.yaml","etc/adguardhome/adguardhome.yaml"]
+RULE_DIRS = ("etc/passwall","etc/passwall2","etc/smartdns")
+
+
+def snapshot(root, mode):
+    check(mode in ("keep","clean"),"mode")
+    if mode == "clean":
+        return {}
+    paths = [root/n for n in FILES]
+    for name in RULE_DIRS:
+        folder = root/name
+        check(not folder.is_symlink(),"linked rule directory")
+        paths.extend(p for p in folder.rglob("*") if p.suffix in (".list",".txt",".conf",".json") or p.parent.name=="rules")
+    result = {}
+    total = 0
+    for path in paths:
+        check(not path.is_symlink(),"linked config")
+        if not path.exists() or path.is_dir():
+            continue
+        check(path.resolve()==path and path.is_file() and not path.stat().st_mode & 0o111,"unsafe config")
+        total += path.stat().st_size
+        check(total<=16<<20,"backup too large")
+        content = path.read_bytes()
+        check(b"\\0" not in content,"binary config")
+        result[str(path.relative_to(root))] = content
+    for name in ("network","firewall","dhcp"):
+        check(result.get("etc/config/"+name),"missing essential config")
+    return result
+
+
+def overlay_offset(head):
+    check(head[:4]==b"hsqs" and len(head)>=96,"SquashFS")
+    used = struct.unpack_from("<Q",head,40)[0]
+    check(96<=used<=SIZES["rootfs.img"],"SquashFS bounds")
+    return (used+65535)//65536*65536
 
 
 def live():
@@ -119,8 +160,10 @@ if __name__=="__main__":
         else:
             check(kind=="GPT","GPT required")
             check(sys.argv[3] in ("keep","clean"),"mode")
-            verify(sys.argv[2],"/usr/share/r76s/ota-public.pem")
-            print("GPT validated. Installation blocked pending independent recovery validation.")
+            info = verify(sys.argv[2],"/usr/share/r76s/ota-public.pem")
+            files = snapshot(Path("/"),sys.argv[3])
+            print("GPT 预检通过。模式 %s，计划迁移 %d 个文件，SquashFS 64 KiB 对齐边界 %d。未写入，独立恢复尚未验证。" %
+                  (sys.argv[3],len(files),info["overlay_offset"]))
     except Exception as exc:
         print("BLOCKED",type(exc).__name__)
         sys.exit(1)
