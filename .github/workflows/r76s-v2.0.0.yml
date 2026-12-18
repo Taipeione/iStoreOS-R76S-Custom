@@ -1005,8 +1005,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: '50270107164'
-          name: R76S-V2.0.0-candidate-36
+          run-id: '50319356446'
+          name: R76S-V2.0.0-candidate-38
           path: input
       - if: inputs.delivery == 'review'
         uses: actions/download-artifact@v4
@@ -1015,6 +1015,34 @@ jobs:
           run-id: ${{ inputs.proof_run }}
           name: R76S-HardwareEvidence
           path: proof
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '50319356446'
+          name: R76S-V2.0.0-GPT-LAB-38
+          path: lab
+      - name: Verify lab signature, compare partition bytes and reject lab key for live use
+        run: |
+          set -eu
+          (cd lab && sha256sum -c SHA256SUMS)
+          python3 - <<'PY'
+          import sys, zipfile, subprocess, hashlib
+          from pathlib import Path
+          sys.path.insert(0,"feeds/luci-app-r76s-updater/files")
+          import gpt
+          pkg = Path("lab/R76S-V2.0.0-GPT-LAB.zip")
+          info = gpt.verify(pkg,Path("lab/LAB.pem"))
+          try:
+              gpt.verify(pkg,Path("config/ota-public.pem"))
+          except subprocess.CalledProcessError:
+              pass
+          else:
+              raise RuntimeError("lab key must not be trusted on board")
+          with zipfile.ZipFile("input/R76S-V2.0.0-RKDEV.zip") as z:
+              for name in gpt.SIZES:
+                  if hashlib.sha256(z.read(name)).hexdigest()!=info["sha256"][name]:
+                      raise RuntimeError(name)
+          PY
       - name: Verify original audits and package
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1022,7 +1050,7 @@ jobs:
           KEY: ${{ vars.R76S_REVIEW_PUBLIC_KEY }}
         run: |
           set -euo pipefail
-          gh run view 50270107164 -R "$GITHUB_REPOSITORY" --json headSha,jobs > jobs.json
+          gh run view 50319356446 -R "$GITHUB_REPOSITORY" --json headSha,jobs > jobs.json
           printf '%s\n' "$KEY" > review.pem
           python3 -m unittest discover -s scripts -p test_r76s_delivery.py
           python3 -m unittest scripts.test_r76s_release_gate scripts.test_r76s_hardware_evidence
@@ -1098,8 +1126,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: '50270107164'
-          name: R76S-V2.0.0-candidate-36
+          run-id: '50319356446'
+          name: R76S-V2.0.0-candidate-38
           path: input
       - uses: actions/download-artifact@v4
         with:
@@ -1113,7 +1141,7 @@ jobs:
           KEY: ${{ vars.R76S_REVIEW_PUBLIC_KEY }}
         run: |
           set -euo pipefail
-          gh run view 50270107164 -R "$GITHUB_REPOSITORY" --json headSha,jobs > jobs.json
+          gh run view 50319356446 -R "$GITHUB_REPOSITORY" --json headSha,jobs > jobs.json
           printf '%s\n' "$KEY" > review.pem
           REVIEW_KEY=review.pem python3 scripts/r76s_delivery.py review
           diff -qr verified publish

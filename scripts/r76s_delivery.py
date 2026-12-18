@@ -1,4 +1,4 @@
-"""Review pinned Run 36 without accepting a candidate as a release."""
+"""Review pinned Run 38 without accepting a candidate as a release."""
 import hashlib
 import json
 import os
@@ -12,10 +12,10 @@ VERSION = "R76S-V2.0.0"
 ZIP = VERSION + "-RKDEV.zip"
 IMAGE = "openwrt-rockchip-armv8-friendlyarm_nanopi-r76s-squashfs-sysupgrade.img.gz"
 BOUND = {
-    "source_commit": "0e41173d28fe70d29026d45102adf25570001508",
-    "candidate_commit": "0e41173d28fe70d29026d45102adf25570001508",
-    "firmware_sha256": "221dbb2abec6c94db1e195d04937a4643462fd32a187df6dfe150746dcbfc86a",
-    "installer_sha256": "40e109132a4d8274390cd74047f44592767f1fa9e95a5a388beeaa6fa76ebf8a",
+    "source_commit": "df621dc4ce38cb36276ed16d8f5644938daf84a3",
+    "candidate_commit": "df621dc4ce38cb36276ed16d8f5644938daf84a3",
+    "firmware_sha256": "ba50c89e6049517dca1e8eed8c910a0880a729ee97d034d4e631a70a2372683f",
+    "installer_sha256": "266801862c9183b0152a332ec46e43642ac051b93edd17e858ff450e5eb56fae",
     "version": VERSION,
     "non_production": True,
 }
