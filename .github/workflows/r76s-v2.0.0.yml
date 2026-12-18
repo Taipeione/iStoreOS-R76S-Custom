@@ -9,6 +9,13 @@ on:
       - codex/r76s-v2.0.0-full-preservation
   workflow_dispatch:
     inputs:
+      delivery:
+        type: choice
+        options: [build, dry, review]
+        default: build
+      proof_run:
+        type: string
+        description: Run containing signed R76S-HardwareEvidence
       tf_boot_test:
         description: 'Build the isolated R76S-V2.0.0 TF boot-test artifact'
         required: false
@@ -50,7 +57,7 @@ env:
 jobs:
   source-validation:
     name: Source Validation
-    if: github.event_name != 'workflow_dispatch' || inputs.candidate_only != true
+    if: github.event_name != 'workflow_dispatch' || (inputs.candidate_only != true && inputs.delivery == 'build')
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
@@ -194,7 +201,7 @@ jobs:
   scheduled-reboot-audit:
     name: Scheduled Reboot Audit
     needs: source-validation
-    if: needs.source-validation.result == 'success'
+    if: always() && (needs.source-validation.result == 'success' || inputs.delivery == 'review' || inputs.delivery == 'dry')
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
@@ -967,171 +974,124 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  codex-release-review:
-    name: Codex Release Review
-    needs:
-      - openwrt-build
-      - scheduled-reboot-audit
-      - firmware-audit
-      - rule-audit
-      - feature-preservation-audit
-      - configuration-migration-audit
-      - ota-compatibility-audit
-      - login-security-audit
-      - recovery-audit
-      - emmc-install-audit
-    if: >-
-      always() &&
-      needs.openwrt-build.result == 'success' &&
-      needs.firmware-audit.result == 'success' &&
-      needs.rule-audit.result == 'success' &&
-      needs.feature-preservation-audit.result == 'success' &&
-      needs.configuration-migration-audit.result == 'success' &&
-      needs.ota-compatibility-audit.result == 'success' &&
-      needs.login-security-audit.result == 'success' &&
-      needs.recovery-audit.result == 'success' &&
-      needs.emmc-install-audit.result == 'success'
+  delivery-review:
+    if: github.event_name == 'workflow_dispatch' && (inputs.delivery == 'dry' || inputs.delivery == 'review') && !inputs.candidate_only
     runs-on: ubuntu-22.04
-    timeout-minutes: 20
+    permissions: {contents: read, actions: read}
     steps:
       - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v4
         with:
-          persist-credentials: false
-      - name: Download build and all audit evidence
+          github-token: ${{ github.token }}
+          run-id: '50200662477'
+          name: R76S-V2.0.0-candidate-30
+          path: input
+      - if: inputs.delivery == 'review'
         uses: actions/download-artifact@v4
         with:
-          pattern: R76S-V2.0.0-*-${{ github.run_number }}
-          merge-multiple: false
-          path: ${{ runner.temp }}/final-artifacts
-
-      - name: Run final Codex release review and prepare verified artifact
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.proof_run }}
+          name: R76S-HardwareEvidence
+          path: proof
+      - name: Verify original audits and package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.delivery }}
+          KEY: ${{ vars.R76S_REVIEW_PUBLIC_KEY }}
         run: |
-          set -Eeuo pipefail
-          RELEASE=$(find "$RUNNER_TEMP/final-artifacts/$VERSION-cloud-build-$GITHUB_RUN_NUMBER" -name BuildInfo.json -printf '%h\n' | head -1)
-          FIRMWARE_AUDIT=$(find "$RUNNER_TEMP/final-artifacts" -name firmware-audit.md -print -quit)
-          RULE_AUDIT=$(find "$RUNNER_TEMP/final-artifacts" -name rule-audit.md -print -quit)
-          EMMC_AUDIT=$(find "$RUNNER_TEMP/final-artifacts" -name EMMC-INSTALL-AUDIT.md -print -quit || true)
-          HARDWARE_EVIDENCE=$(find "$RUNNER_TEMP/final-artifacts" -name HardwareEvidence.json -print -quit || true)
-          CANDIDATE=$(find "$RUNNER_TEMP/final-artifacts" -name 'R76S-V2.0.0-RKDEV.zip' -print -quit || true)
-          if [ -z "$RELEASE" ] || [ -z "$FIRMWARE_AUDIT" ] || [ -z "$RULE_AUDIT" ] || [ -z "$EMMC_AUDIT" ]; then
-            echo 'RELEASE_GATE=FAIL missing required build or audit artifact' >&2
-            exit 1
-          fi
-          if [ -z "$HARDWARE_EVIDENCE" ]; then
-            echo 'RELEASE_GATE=FAIL missing HardwareEvidence.json; hardware boot evidence is required' >&2
-            exit 1
-          fi
-          cp "$FIRMWARE_AUDIT" "$RELEASE/firmware-audit.md"
-          cp "$RULE_AUDIT" "$RELEASE/rule-audit.md"
-          gate_args=(
-            --release "$RELEASE"
-            --emmc-audit "$EMMC_AUDIT"
-            --hardware-evidence "$HARDWARE_EVIDENCE"
-          )
-          if [ -n "$CANDIDATE" ]; then
-            gate_args+=(--candidate "$CANDIDATE")
-          fi
-          python3 scripts/r76s-release-gate.py "${gate_args[@]}"
-          cp "$EMMC_AUDIT" "$RELEASE/EMMC-INSTALL-AUDIT.md"
-          cp "$HARDWARE_EVIDENCE" "$RELEASE/HardwareEvidence.json"
-          cp -R "$(dirname "$HARDWARE_EVIDENCE")/evidence" "$RELEASE/evidence"
-          if [ -n "$CANDIDATE" ]; then
-            cp "$CANDIDATE" "$RELEASE/R76S-V2.0.0-RKDEV.zip"
-          fi
-          cp docs/R76S-V2.0.0-*GUIDE.md "$RELEASE/"
-          echo "RELEASE=$RELEASE" >> "$GITHUB_ENV"
-          BOOT_RESULT=$(python3 -c 'import json,sys; print("PASS" if json.load(open(sys.argv[1]))["hardware_boot_tested"] is True else "NOT TESTED")' "$HARDWARE_EVIDENCE")
-          (cd "$RELEASE" && sha256sum -c SHA256SUMS)
-          test -s "$RELEASE/BuildInfo.json" -a -s "$RELEASE/TestPlan.md" -a -s "$RELEASE/Version"
-          grep -q 'HARDWARE BOOT TESTED:' "$RELEASE/firmware-audit.md"
-          grep -q 'AppleEcosystem: PASS' "$RELEASE/rule-audit.md"
-          grep -q 'User application groups: PASS, 10/10 complete' "$RELEASE/rule-audit.md"
-          cat > "$RELEASE/ReleaseReport.md" <<EOF
-          # $VERSION cloud release report
-
-          - Cloud build run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
-          - Source commit: $GITHUB_SHA
-          - Target: $TARGET / $DEVICE / RK3576
-          - OpenWrt: $OPENWRT_VERSION ($OPENWRT_COMMIT)
-          - AppleEcosystem: 85 domains, system-default outbound policy
-          - User application groups: 10/10 imported
-          - PassWall/PassWall2 and WeChatDirect: audited successfully
-          - SHA256: verified by Codex Release Review
-          - HARDWARE BOOT TESTED: $BOOT_RESULT (verified by HardwareEvidence.json)
-          - STABLE OTA: NOT PUBLISHED
-          EOF
-          (cd "$RELEASE" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum -c SHA256SUMS)
-
-      - name: Upload final firmware artifact
-        uses: actions/upload-artifact@v4
+          set -euo pipefail
+          gh run view 49288601867 -R "$GITHUB_REPOSITORY" --json headSha,jobs > jobs.json
+          printf '%s\n' "$KEY" > review.pem
+          python3 -m unittest discover -s scripts -p test_r76s_delivery.py
+          python3 -m unittest scripts.test_r76s_release_gate scripts.test_r76s_hardware_evidence
+          REVIEW_KEY=review.pem python3 scripts/r76s_delivery.py "$MODE"
+      - uses: actions/upload-artifact@v4
         with:
-          name: R76S-V2.0.0-final-${{ github.run_number }}
-          path: ${{ env.RELEASE }}
+          name: R76S-V2.0.0-delivery-${{ inputs.delivery }}
+          path: ${{ inputs.delivery == 'dry' && 'input' || 'verified' }}
           if-no-files-found: error
-          retention-days: 90
+
+  delivery-transfer:
+    needs: delivery-review
+    runs-on: ubuntu-22.04
+    permissions: {contents: read, actions: read}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with:
+          name: R76S-V2.0.0-delivery-${{ inputs.delivery }}
+          path: transferred
+      - run: |
+          cd transferred
+          sha256sum -c SHA256SUMS
+          unzip -t R76S-V2.0.0-RKDEV.zip
+          unzip -q R76S-V2.0.0-RKDEV.zip -d "$RUNNER_TEMP/inner"
+          cd "$RUNNER_TEMP/inner"
+          sha256sum -c SHA256SUMS
+
+  codex-release-review:
+    name: Codex Release Review
+    needs: [delivery-review, delivery-transfer, scheduled-reboot-audit]
+    if: >-
+      inputs.delivery == 'review' &&
+      needs.scheduled-reboot-audit.result == 'success' &&
+      needs.delivery-review.result == 'success' &&
+      needs.delivery-transfer.result == 'success'
+    runs-on: ubuntu-22.04
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with:
+          name: R76S-V2.0.0-delivery-review
+          path: release
+      - run: |
+          cd release
+          sha256sum -c SHA256SUMS
+          grep -Fx 'RELEASE_ELIGIBLE: YES' ReleaseReport.md
+          grep -Fx 'HARDWARE BOOT TESTED: PASS' ReleaseReport.md
 
   github-release:
     name: GitHub Release
-    needs: codex-release-review
-    if: needs.codex-release-review.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [delivery-review, delivery-transfer, codex-release-review]
+    if: needs.codex-release-review.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.delivery == 'review' && github.ref == 'refs/heads/main' && needs.delivery-review.result == 'success' && needs.delivery-transfer.result == 'success'
+    environment: r76s-production
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    permissions: {contents: write, actions: read}
     steps:
       - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v4
         with:
-          persist-credentials: false
-      - name: Download final verified artifact
-        uses: actions/download-artifact@v4
+          name: R76S-V2.0.0-delivery-review
+          path: publish
+      - uses: actions/download-artifact@v4
         with:
-          name: R76S-V2.0.0-final-${{ github.run_number }}
-          path: ${{ runner.temp }}/release
-
-      - name: Recheck release gates and publish Git tag and GitHub Release
+          github-token: ${{ github.token }}
+          run-id: '50200662477'
+          name: R76S-V2.0.0-candidate-30
+          path: input
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.proof_run }}
+          name: R76S-HardwareEvidence
+          path: proof
+      - name: Revalidate signed evidence and compare every asset before publishing
         env:
           GH_TOKEN: ${{ github.token }}
+          KEY: ${{ vars.R76S_REVIEW_PUBLIC_KEY }}
         run: |
-          set -Eeuo pipefail
-          RELEASE=$(find "$RUNNER_TEMP/release" -name BuildInfo.json -printf '%h\n' | head -1)
-          test -n "$RELEASE"
-          EMMC_AUDIT="$RELEASE/EMMC-INSTALL-AUDIT.md"
-          HARDWARE_EVIDENCE="$RELEASE/HardwareEvidence.json"
-          CANDIDATE="$RELEASE/R76S-V2.0.0-RKDEV.zip"
-          test -s "$EMMC_AUDIT" -a -s "$HARDWARE_EVIDENCE"
-          (cd "$RELEASE" && sha256sum -c SHA256SUMS)
-          gate_args=(
-            --release "$RELEASE"
-            --emmc-audit "$EMMC_AUDIT"
-            --hardware-evidence "$HARDWARE_EVIDENCE"
-          )
-          if [ -f "$CANDIDATE" ]; then
-            gate_args+=(--candidate "$CANDIDATE")
-          fi
-          python3 scripts/r76s-release-gate.py "${gate_args[@]}"
-          grep -q 'HARDWARE BOOT TESTED: PASS' "$RELEASE/ReleaseReport.md"
-          grep -q 'AppleEcosystem: PASS' "$RELEASE/rule-audit.md"
-          grep -q 'User application groups: 10/10 imported' "$RELEASE/ReleaseReport.md"
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION" >/dev/null 2>&1; then
-            echo "Tag $VERSION already exists; refusing to overwrite it." >&2
-            exit 1
-          fi
-          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
-            -f "ref=refs/tags/$VERSION" -f "sha=$GITHUB_SHA"
-          assets=(
-            "$RELEASE"/*.img.gz
-            "$RELEASE"/*GUIDE.md
-            "$RELEASE/R76S-V2.0.0-RKDEV.zip"
-            "$RELEASE/SHA256SUMS"
-            "$RELEASE/BuildInfo.json"
-            "$RELEASE/TestPlan.md"
-            "$RELEASE/ReleaseReport.md"
-            "$RELEASE/firmware-audit.md"
-            "$RELEASE/rule-audit.md"
-            "$RELEASE/domain-rule-audit.md"
-          )
-          (cd "$RELEASE" && sha256sum -c SHA256SUMS)
-          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "$VERSION" \
-            --notes-file "$RELEASE/ReleaseReport.md" "${assets[@]}"
-          RELEASE_URL=$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json url --jq .url)
-          echo "Release URL: $RELEASE_URL" >> "$GITHUB_STEP_SUMMARY"
-          echo "Firmware downloads are attached to: $RELEASE_URL" >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          gh run view 49288601867 -R "$GITHUB_REPOSITORY" --json headSha,jobs > jobs.json
+          printf '%s\n' "$KEY" > review.pem
+          REVIEW_KEY=review.pem python3 scripts/r76s_delivery.py review
+          diff -qr verified publish
+          cd publish
+          sha256sum -c SHA256SUMS
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$VERSION" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$VERSION" <<< "$refs"; then exit 1; fi
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$VERSION" --notes-file ReleaseReport.md ./*
