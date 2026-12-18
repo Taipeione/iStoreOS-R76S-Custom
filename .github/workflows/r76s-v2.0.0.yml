@@ -655,6 +655,11 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+          sparse-checkout: |
+            config
+            feeds
+            files
+            scripts
       - name: Audit V1.4.6 inventory against V2 configuration
         run: |
           set -Eeuo pipefail
