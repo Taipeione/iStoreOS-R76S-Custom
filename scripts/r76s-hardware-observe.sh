@@ -57,7 +57,8 @@ capture routes.txt ip -details route
 capture link-drivers.txt sh -c 'for n in /sys/class/net/*; do [ -e "$n" ] || continue; i=${n##*/}; printf "[%s] " "$i"; readlink -f "$n/device/driver" 2>/dev/null || true; done'
 capture services.txt sh -c 'for s in dnsmasq pppoe luci rpcd cron; do if command -v service >/dev/null 2>&1; then service "$s" status 2>&1 || true; else printf "%s: service-command-unavailable\n" "$s"; fi; done'
 capture system-board.txt ubus call system board
-capture system-info.txt sh -c 'if command -v uci >/dev/null 2>&1; then uci -q show system; uci -q show network; else echo UCI_UNAVAILABLE; fi'
+capture storage.txt sh -c 'for d in /sys/class/block/mmcblk[0-9]; do echo "$d"; cat "$d/device/type"; done'
+capture speeds.txt sh -c 'for n in /sys/class/net/*; do echo "$n"; cat "$n/speed"; done'
 
 model=$(tr '\n' ' ' < "$OUT/model.txt" 2>/dev/null || true)
 root_mount=$(findmnt -rn -o SOURCE / 2>/dev/null || true)
@@ -71,14 +72,14 @@ dual_2p5g=FAIL
 target=FAIL
 soc=FAIL
 
-grep -q 'mmcblk' "$OUT/partitions.txt" 2>/dev/null && partition_table=PASS || true
-grep -Eq 'nanopi[^[:space:]]*r76s|r76s' "$OUT/model.txt" 2>/dev/null && target=PASS || true
-grep -qi 'rk3576' "$OUT/compatible.txt" 2>/dev/null && soc=PASS || true
-printf '%s\n' "$root_source" | grep -q 'mmcblk' && root_mount_status=PASS || true
-printf '%s\n' "$root_source" | grep -q 'mmcblk' && emmc_root=PASS || true
-grep -Eq 'PARTUUID=|PARTUUID' "$OUT/cmdline.txt" "$OUT/block-identifiers.txt" 2>/dev/null && root_partuuid=PASS || true
-driver_count=$(awk '/r8169|r8125/ {count++} END {print count + 0}' "$OUT/link-drivers.txt")
-[ "$driver_count" -ge 2 ] && dual_2p5g=PASS || true
+# Observation alone cannot establish boot provenance or a GPT contract.
+grep -qi r76s "$OUT/model.txt" && target=PASS || true
+grep -qi rk3576 "$OUT/compatible.txt" && soc=PASS || true
+partition_table=NOT_TESTED
+root_mount_status=NOT_TESTED
+emmc_root=NOT_TESTED
+root_partuuid=NOT_TESTED
+dual_2p5g=NOT_TESTED
 
 cat > "$OUT/live-checks.env" <<EOF
 TARGET_MATCH=$target

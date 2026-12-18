@@ -59,6 +59,8 @@ def verify_sha256sums(release: Path) -> None:
         if not match:
             fail(f"invalid SHA256SUMS line {line_number}")
         expected, name = match.groups()
+        if Path(name).is_absolute() or ".." in Path(name).parts:
+            fail("checksum path must be relative")
         candidate = (release / name).resolve()
         if release.resolve() not in candidate.parents:
             fail(f"SHA256SUMS path escapes release directory: {name}")
@@ -95,6 +97,8 @@ def verify_build_info(release: Path) -> None:
     for key, value in expected.items():
         if info.get(key) != value:
             fail(f"BuildInfo {key}={info.get(key)!r}, expected {value!r}")
+    if info.get("artifact_status") == "CANDIDATE_STATIC_ONLY" or info.get("release_eligible") is False:
+        fail("static BuildInfo is not releasable")
     if info.get("hardware_boot_tested") not in ("NOT TESTED", "PASS"):
         fail("BuildInfo hardware_boot_tested has an invalid value")
 
@@ -103,6 +107,8 @@ def verify_emmc_audit(path: Path) -> None:
     if not path.is_file():
         fail(f"missing eMMC install audit: {path}")
     text = path.read_text(errors="replace")
+    if re.search(r"(?i)PASS_STATIC_ONLY|RELEASE_ELIGIBLE:\s*[*]*NO|NOT TESTED", text):
+        fail("conflicting or static audit")
     if "CANDIDATE_STATIC_ONLY" in text:
         fail("RKDevTool package is CANDIDATE_STATIC_ONLY")
     if re.search(r"(?im)^.*\bBLOCKED\b.*$", text):
@@ -136,6 +142,8 @@ def verify_hardware_evidence(path: Path, root: Path) -> None:
         evidence_file = (root / relative).resolve()
         if root not in evidence_file.parents or not evidence_file.is_file():
             fail(f"hardware evidence file missing or outside artifact: {name}")
+        if not evidence_file.stat().st_size or Path(relative).is_absolute():
+            fail(f"empty or absolute evidence: {name}")
         actual = sha256(evidence_file)
         if actual.lower() != expected.lower():
             fail(f"hardware evidence SHA256 mismatch: {name}")
@@ -143,12 +151,14 @@ def verify_hardware_evidence(path: Path, root: Path) -> None:
 
 def verify_candidate_marker(candidate: Path | None) -> None:
     if candidate is None:
-        return
+        fail("missing installer")
     if not candidate.is_file():
         fail(f"candidate package path does not exist: {candidate}")
     try:
         with zipfile.ZipFile(candidate) as archive:
             names = archive.namelist()
+            if not {"BuildInfo.json", "manifest.json", "SHA256SUMS", "boot.img", "rootfs.img"}.issubset(names) or archive.testzip():
+                fail("incomplete installer")
             text = "\n".join(
                 archive.read(name).decode("utf-8", errors="replace")
                 for name in names

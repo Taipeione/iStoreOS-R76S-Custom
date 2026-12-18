@@ -78,6 +78,11 @@ class ReleaseGateTests(unittest.TestCase):
             "--emmc-audit", str(audit or self.audit),
             "--hardware-evidence", str(evidence or self.evidence),
         ]
+        if candidate is None:
+            candidate = self.root / "fixture.zip"
+            with zipfile.ZipFile(candidate, "w") as archive:
+                for name in ("BuildInfo.json", "manifest.json", "SHA256SUMS", "boot.img", "rootfs.img"):
+                    archive.writestr(name, "fixture")
         if candidate:
             cmd += ["--candidate", str(candidate)]
         return subprocess.run(cmd, text=True, capture_output=True, check=False)
@@ -102,6 +107,15 @@ class ReleaseGateTests(unittest.TestCase):
         with zipfile.ZipFile(candidate, "w") as archive:
             archive.writestr("BuildInfo.json", '{"artifact_status":"CANDIDATE_STATIC_ONLY"}')
         self.assertNotEqual(self.run_gate(candidate=candidate).returncode, 0)
+
+    def test_absolute_checksum(self):
+        sums = self.release / "SHA256SUMS"
+        sums.write_text(sums.read_text().replace("firmware.img.gz", str(self.release / "firmware.img.gz")))
+        self.assertNotEqual(self.run_gate().returncode, 0)
+
+    def test_conflicting_audit(self):
+        self.audit.write_text(self.audit.read_text() + "RELEASE_ELIGIBLE: NO\n")
+        self.assertNotEqual(self.run_gate().returncode, 0)
 
     def test_sha256_mismatch_denies_release(self):
         (self.release / "firmware.img.gz").write_bytes(b"tampered")

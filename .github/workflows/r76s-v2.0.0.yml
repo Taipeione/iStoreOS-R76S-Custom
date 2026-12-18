@@ -825,7 +825,7 @@ jobs:
           grep -q '^OK$' "$RUNNER_TEMP/rkdev/package-tests.log"
           ! grep -qi 'skipped' "$RUNNER_TEMP/rkdev/package-tests.log"
           (cd "$OUT" && zip -q -r "$RUNNER_TEMP/rkdev/R76S-V2.0.0-RKDEV.zip" .)
-          sha256sum "$RUNNER_TEMP/rkdev/R76S-V2.0.0-RKDEV.zip" > "$RUNNER_TEMP/rkdev/R76S-V2.0.0-RKDEV.zip.sha256"
+          (cd "$RUNNER_TEMP/rkdev" && sha256sum R76S-V2.0.0-RKDEV.zip > R76S-V2.0.0-RKDEV.zip.sha256)
       - name: Run GPT and boot-contract evidence checks
         run: |
           set -Eeuo pipefail
@@ -899,7 +899,7 @@ jobs:
     if: >-
       always() && (
         (
-          github.event_name != 'workflow_dispatch' &&
+          inputs.candidate_only != true &&
           needs.source-validation.result == 'success' &&
           needs.scheduled-reboot-audit.result == 'success' &&
           needs.openwrt-build.result == 'success' &&
@@ -938,15 +938,19 @@ jobs:
           path: ${{ runner.temp }}/source-artifacts
 
       - name: Assemble and verify static-only candidate bundle
+        env:
+          RUN_ID: ${{ inputs.source_run || github.run_id }}
+          RUN_NUMBER: ${{ inputs.source_run_number || github.run_number }}
         run: |
           set -Eeuo pipefail
           python3 scripts/r76s-candidate-bundle.py \
             --artifacts "$RUNNER_TEMP/source-artifacts" \
             --repo "$GITHUB_WORKSPACE" \
             --output "$RUNNER_TEMP/candidate" \
-            --source-run "${{ inputs.source_run || github.run_id }}" \
-            --source-run-number "${{ inputs.source_run_number || github.run_number }}"
-          (cd "$RUNNER_TEMP/candidate" && sha256sum -c SHA256SUMS)
+            --source-run "$RUN_ID" \
+            --source-run-number "$RUN_NUMBER"
+          (cd "$RUNNER_TEMP/candidate" && sha256sum -c SHA256SUMS && sha256sum *.img.gz *.zip)
+          python3 -m unittest scripts.test_r76s_release_gate scripts.test_r76s_hardware_evidence scripts.test_r76s_candidate_bundle
           grep -q '^CANDIDATE_STATIC_ONLY$' \
             "$RUNNER_TEMP/candidate/CandidateStatus.md"
           grep -q '^HARDWARE BOOT TESTED: NOT TESTED$' \
@@ -990,17 +994,20 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Download build and all audit evidence
         uses: actions/download-artifact@v4
         with:
           pattern: R76S-V2.0.0-*-${{ github.run_number }}
-          merge-multiple: true
+          merge-multiple: false
           path: ${{ runner.temp }}/final-artifacts
 
       - name: Run final Codex release review and prepare verified artifact
         run: |
           set -Eeuo pipefail
-          RELEASE=$(find "$RUNNER_TEMP/final-artifacts" -name BuildInfo.json -printf '%h\n' | head -1)
+          RELEASE=$(find "$RUNNER_TEMP/final-artifacts/$VERSION-cloud-build-$GITHUB_RUN_NUMBER" -name BuildInfo.json -printf '%h\n' | head -1)
           FIRMWARE_AUDIT=$(find "$RUNNER_TEMP/final-artifacts" -name firmware-audit.md -print -quit)
           RULE_AUDIT=$(find "$RUNNER_TEMP/final-artifacts" -name rule-audit.md -print -quit)
           EMMC_AUDIT=$(find "$RUNNER_TEMP/final-artifacts" -name EMMC-INSTALL-AUDIT.md -print -quit || true)
@@ -1027,14 +1034,13 @@ jobs:
           python3 scripts/r76s-release-gate.py "${gate_args[@]}"
           cp "$EMMC_AUDIT" "$RELEASE/EMMC-INSTALL-AUDIT.md"
           cp "$HARDWARE_EVIDENCE" "$RELEASE/HardwareEvidence.json"
+          cp -R "$(dirname "$HARDWARE_EVIDENCE")/evidence" "$RELEASE/evidence"
           if [ -n "$CANDIDATE" ]; then
             cp "$CANDIDATE" "$RELEASE/R76S-V2.0.0-RKDEV.zip"
           fi
-          for extra in EMMC-INSTALL-AUDIT.md HardwareEvidence.json R76S-V2.0.0-RKDEV.zip; do
-            if [ -f "$RELEASE/$extra" ] && ! grep -Fq "  $extra" "$RELEASE/SHA256SUMS"; then
-              sha256sum "$RELEASE/$extra" >> "$RELEASE/SHA256SUMS"
-            fi
-          done
+          cp docs/R76S-V2.0.0-*GUIDE.md "$RELEASE/"
+          echo "RELEASE=$RELEASE" >> "$GITHUB_ENV"
+          BOOT_RESULT=$(python3 -c 'import json,sys; print("PASS" if json.load(open(sys.argv[1]))["hardware_boot_tested"] is True else "NOT TESTED")' "$HARDWARE_EVIDENCE")
           (cd "$RELEASE" && sha256sum -c SHA256SUMS)
           test -s "$RELEASE/BuildInfo.json" -a -s "$RELEASE/TestPlan.md" -a -s "$RELEASE/Version"
           grep -q 'HARDWARE BOOT TESTED:' "$RELEASE/firmware-audit.md"
@@ -1051,15 +1057,16 @@ jobs:
           - User application groups: 10/10 imported
           - PassWall/PassWall2 and WeChatDirect: audited successfully
           - SHA256: verified by Codex Release Review
-          - HARDWARE BOOT TESTED: PASS (verified by HardwareEvidence.json)
+          - HARDWARE BOOT TESTED: $BOOT_RESULT (verified by HardwareEvidence.json)
           - STABLE OTA: NOT PUBLISHED
           EOF
+          (cd "$RELEASE" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum -c SHA256SUMS)
 
       - name: Upload final firmware artifact
         uses: actions/upload-artifact@v4
         with:
           name: R76S-V2.0.0-final-${{ github.run_number }}
-          path: ${{ runner.temp }}/final-artifacts
+          path: ${{ env.RELEASE }}
           if-no-files-found: error
           retention-days: 90
 
@@ -1070,6 +1077,9 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Download final verified artifact
         uses: actions/download-artifact@v4
         with:
@@ -1108,6 +1118,8 @@ jobs:
             -f "ref=refs/tags/$VERSION" -f "sha=$GITHUB_SHA"
           assets=(
             "$RELEASE"/*.img.gz
+            "$RELEASE"/*GUIDE.md
+            "$RELEASE/R76S-V2.0.0-RKDEV.zip"
             "$RELEASE/SHA256SUMS"
             "$RELEASE/BuildInfo.json"
             "$RELEASE/TestPlan.md"
@@ -1116,6 +1128,7 @@ jobs:
             "$RELEASE/rule-audit.md"
             "$RELEASE/domain-rule-audit.md"
           )
+          (cd "$RELEASE" && sha256sum -c SHA256SUMS)
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "$VERSION" \
             --notes-file "$RELEASE/ReleaseReport.md" "${assets[@]}"

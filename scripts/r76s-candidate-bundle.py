@@ -99,8 +99,7 @@ def assemble(
     repo: Path | None = None,
 ) -> None:
     release = find_cloud_release(artifacts)
-    if output.exists():
-        shutil.rmtree(output)
+    verify_sums(release)
     output.mkdir(parents=True)
     for source in release.iterdir():
         if source.is_file():
@@ -133,8 +132,16 @@ def assemble(
         ),
     )
     if repo is not None:
+        archive = output / f"{VERSION}-RKDEV.zip"
+        sidecar = archive.with_suffix(".zip.sha256")
+        if sidecar.read_text().split()[0] != digest(archive):
+            fail("RKDEV archive checksum mismatch")
+        sidecar.write_text(f"{digest(archive)}  {archive.name}\n")
+        shutil.copy2(output / "BuildInfo.json", output / "Build-Info.json")
+        sums = output / "Build-SHA256SUMS"
+        sums.write_text(sums.read_text().replace("BuildInfo.json", "Build-Info.json"))
         copy_unique(
-            repo,
+            repo / "docs",
             output,
             (
                 "R76S-V2.0.0-OTA-GUIDE.md",

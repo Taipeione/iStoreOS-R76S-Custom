@@ -75,7 +75,7 @@ def build(observations: Path, output: Path, external: Path | None) -> None:
 
     for name, (status_key, source_name) in LIVE_TESTS.items():
         source = observations / source_name
-        status = "PASS" if env.get(status_key) == "PASS" and source.is_file() else "NOT_TESTED"
+        status = "NOT_TESTED"  # Raw observations require independent board review.
         item: dict[str, object] = {"status": status, "source": "live-read-only-observation"}
         if source.is_file():
             item["evidence_file"] = f"evidence/{name}.txt"
@@ -85,8 +85,7 @@ def build(observations: Path, output: Path, external: Path | None) -> None:
     for name, filename in EXTERNAL_TESTS.items():
         source = external / filename if external else None
         status = "NOT_TESTED"
-        if source and source.is_file() and source.read_text(errors="replace").splitlines()[:1] == ["STATUS=PASS"]:
-            status = "PASS"
+        # A self-declared log header is not proof of success.
         item = {"status": status, "source": "operator-supplied-test-log"}
         if source and source.is_file():
             item["evidence_file"] = f"evidence/{name}.log"
