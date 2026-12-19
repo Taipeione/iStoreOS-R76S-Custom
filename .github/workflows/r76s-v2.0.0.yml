@@ -415,10 +415,21 @@ jobs:
             "$GITHUB_WORKSPACE/config/rules/r76s-rules.json" \
             "$RUNNER_TEMP/r76s-app-rules.json" "$PW1" "$PW2"
           cp "$GITHUB_WORKSPACE/config/R76S-V2.config" .config
+          printf 'CONFIG_CCACHE_DIR="%s"\n' "$CCACHE_DIR" >> .config
           make defconfig 2>&1 | tee "$RUNNER_TEMP/defconfig.log"
           if grep -F 'recursive dependency detected' "$RUNNER_TEMP/defconfig.log"; then exit 1; fi
           grep -Fx 'CONFIG_PACKAGE_luci-app-r76s-updater=y' .config
           grep -Fx 'CONFIG_PACKAGE_python3=y' .config
+          grep -Fx 'CONFIG_PACKAGE_kmod-gpio-button-hotplug=y' .config
+          echo 'BUILD_STAGE=toolchain-and-linux'
+          make -j"$R76S_JOBS" V=s prepare
+          echo 'BUILD_STAGE=gpio-button-hotplug'
+          make -j"$R76S_JOBS" V=s package/kernel/gpio-button-hotplug/compile
+          gpio=(build_dir/target-*/linux-rockchip_armv8/gpio-button-hotplug/gpio-button-hotplug.ko)
+          test "${#gpio[@]}" -eq 1
+          test -s "${gpio[0]}"
+          grep -aFq 'vermagic=7.3.9 ' "${gpio[0]}"
+          echo 'GPIO_BUTTON_HOTPLUG=PASS kernel=7.3.9'
           echo 'BUILD_STAGE=target-kernel-and-packages-rootfs-firmware'
           make -j"$R76S_JOBS" V=s
           IMAGE_DIR="bin/targets/rockchip/armv8"

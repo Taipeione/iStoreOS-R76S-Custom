@@ -23,3 +23,13 @@
 - 修改原因：明确关闭 PassWall2 默认开启的可选 Shadowsocks Rust 客户端/服务端；保留 PassWall2 的 Xray 和 sing-box 核心。主机 Node 使用与 feeds 精确匹配的官方 20.20.2 预编译发行版，替换仅 host 的编译/安装规则，目标固件规则不变。
 - 验证：配置生成后检查 Rust 客户端/服务端未被重新选中；主机 Node 版本在构建规则中强校验。
 - 编译结果：待下一轮 Actions 验证。
+
+## R76S-V2.0.0 · Linux 7.3.9 · 2026-12-19
+
+[Run 50497700495](https://github.com/Taipeione/iStoreOS-R76S-Custom/actions/runs/50497700495) 构建提交 `52094448240944810b72da95c497f8309c07b351`。已下载整个运行日志并通过 ZIP 完整性检查。七个前置任务通过。WeeChat 的 Kconfig 循环诊断后 make 继续，提交 `83ef897` 已修正其提供者选择。
+
+- 15:31:18 UTC 完成 target/linux/compile。16:10:50 UTC 首个致命编译错误位于 gpio-button-hotplug.c 第 518 行。Linux 7.3.9 不再提供 GPIOF_ACTIVE_LOW。第 684、693 行的 platform_driver.remove_new 同样已移除。并行 LLVM 任务退出后 make world 于 17:45:06 UTC 返回 2。
+- 修复沿用 `27f2427` 的 GPIO 输入申请、描述符极性处理和两个 remove 回调，补充错误指针检查。设备树描述符路径不变。重新在锁定的 OpenWrt 64900e75 源树上应用补丁并检查结果。
+- 下一轮首先编译内核和 GPIO 驱动，检查 .ko 的 vermagic 后再执行完整 make。后续审计要求 APK 清单和两种根文件系统均有该驱动。保留原目标和全部功能，未发布任何镜像。
+
+HARDWARE BOOT TESTED: NOT TESTED

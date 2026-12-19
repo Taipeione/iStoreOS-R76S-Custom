@@ -23,6 +23,16 @@ def change(path, before, after):
     path.write_text(text.replace(before, after))
 
 
+def check_gpio(ow):
+    driver = (ow/'package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c').read_text()
+    if ('GPIOF_ACTIVE_LOW' in driver or '.remove_new' in driver or
+            driver.count('.remove = gpio_keys_remove,') != 2 or
+            '#include <linux/gpio/legacy.h>' not in driver or
+            'gpiod_toggle_active_low(bdata->gpiod)' not in driver or
+            'gpiod_is_active_low(bdata->gpiod)' not in driver):
+        raise ValueError('Incomplete gpio-button-hotplug Linux 7.3 port')
+
+
 def stage(ow, rescue=False):
     rev = subprocess.check_output(['git','rev-parse','HEAD'], cwd=ow, text=True).strip()
     if rev != LOCK['openwrt']['commit']:
@@ -43,6 +53,7 @@ def stage(ow, rescue=False):
            'KCONFIG_NFNETLINK:=CONFIG_NETFILTER_NETLINK=y')
     if not rescue:
         subprocess.run(['git', 'apply', str(ROOT/'build/v2/openwrt-linux73.patch')], cwd=ow, check=True)
+        check_gpio(ow)
     for key, numbers in PATCHES.items():
         dst = linux/(key+'-7.3')
         dst.mkdir()
