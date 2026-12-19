@@ -79,6 +79,7 @@ jobs:
             recovery/Image
             recovery/kernel.config
             recovery/KernelHashes
+            recovery/RecoveryKernelAudit.json
   rescue-fit:
     needs: [rescue-kernel, emmc-install-audit]
     runs-on: ubuntu-24.04
@@ -156,7 +157,7 @@ jobs:
           lua5.1 scripts/test_r76s_ota_interlock.lua
           node --check feeds/luci-app-r76s-status/files/htdocs/luci-static/resources/r76s/home.js
           node scripts/test_r76s_home.js
-          python3 -m unittest scripts.test_r76s_kernel scripts.test_r76s_migration scripts.test_r76s_ota_layout
+          python3 -m unittest scripts.test_r76s_kernel scripts.test_r76s_migration scripts.test_r76s_ota_layout scripts.test_r76s_rescue_kernel
           python3 -c 'from scripts.test_r76s_kernel import KernelTests; KernelTests().roundtrip("ext4")'
           python3 build/v2/preflight.py --repo . | tee -a "$RUNNER_TEMP/source-validation/source-validation.md"
           python3 - <<'PY'
@@ -461,6 +462,7 @@ jobs:
               'version': os.environ['VERSION'],
               'repository': os.environ['GITHUB_REPOSITORY'],
               'source_commit': os.environ['GITHUB_SHA'],
+              'source_run': int(os.environ['GITHUB_RUN_ID']),
               'openwrt_commit': os.environ['OPENWRT_COMMIT'],
               'openwrt_version': os.environ['OPENWRT_VERSION'],
               'target': os.environ['TARGET'],

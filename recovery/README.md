@@ -32,3 +32,11 @@ JSON 字节的 Ed25519 签名。验签仅绑定两个载荷，不证明内核 AB
 非生产测试依次确认独立入口、p6/p8 不可用时冷启动、双端口隔离、
 认证拒绝、完整尺寸上传及内存水位、反复断电后重新进入恢复环境、
 GPT 及非目标分区前后哈希不变。未取得这些记录前保持写入关闭。
+
+## 内核与构建证据
+
+第 46 轮的 [Recovery 内核](https://github.com/Taipeione/iStoreOS-R76S-Custom/actions/runs/50528918736/job/155911435651) 已单独完成编译。下载文件包含 17,741,832 字节的 ARM64 Linux 7.3.9 Image。Image 和 kernel.config 的摘要与 KernelHashes 一致，解压内核内嵌配置后与 kernel.config 逐字节一致。该产物仍有 USB 存储、NVMe、SCSI、UFS、/dev/mem 及 NVMEM sysfs 接口，未满足新增的内存预检限制。不能将此 Image 用作恢复介质。
+
+后续构建只在独立的 Recovery 预检内核中关闭块设备层、/dev/mem 和 NVMEM 用户空间接口。主固件仍保留正常存储支持。内核编译前检查必需及禁用选项，编译后读取 ARM64 头、内存占用、实际版本和内嵌配置。RecoveryKernelAudit.json 记录提交、运行编号、文件摘要、内存占用及硬件未验证状态。FIT 打包前后重新计算并校验。启动脚本若发现块设备或 /dev/mem 则不启动网络服务。
+
+这条路径只提供 RAM 内的认证及镜像预检，不能刷写、重置、导出原盘配置或恢复故障分区。后续写入功能须另行验证设备身份、分区、备份与恢复条件。

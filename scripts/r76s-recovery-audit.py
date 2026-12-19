@@ -29,6 +29,17 @@ def main() -> int:
     check("UART-free recovery is not overstated", "not claimed until tested" in g)
     check("production eMMC/SPI writes are prohibited", "does not authorize automatic eMMC flashing" in g and "SPI writes" in g)
     check("hardware test plan separates physical testing", "physical TF-device checks" in t and "production eMMC" in t)
+    kernel = (root/"recovery/kernel.sh").read_text()
+    pack = (root/"recovery/pack.sh").read_text()
+    init = (root/"recovery/init").read_text()
+    check("RAM-only kernel restrictions before compilation",
+          "-d BLOCK" in kernel and "-d NVMEM_SYSFS" in kernel and "-d DEVMEM" in kernel and
+          0 <= kernel.find("check_config(Path") < kernel.find('make -j'))
+    check("boot guard before exposing network",
+          0 <= init.find("/sys/class/block/") < init.find("ifconfig eth0") and "[ ! -e /dev/mem ]" in init)
+    check("kernel evidence checked after artifact transfer",
+          "kernel_audit.py" in kernel and "kernel_audit.py --root . --verify" in pack and
+          'd["source_run"]' in pack and 'd["source_commit"]' in pack)
     lines = [
         "# Recovery Audit",
         "",

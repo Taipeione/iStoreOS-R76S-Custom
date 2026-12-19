@@ -25,7 +25,10 @@ done
 cd "$k"
 export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
 "$ow/scripts/kconfig.pl" + "$g/config-7.3" "$r/armv8/config-7.3" > .config
-scripts/config -e BLK_DEV_INITRD -e RD_GZIP -e DEVTMPFS -e TMPFS -e PROC_FS -e SYSFS \
+# The RAM preflight serves only an initramfs. Keep storage drivers in
+# the full firmware. A separate board-tested installer is required for writes.
+scripts/config -e EXPERT -d BLOCK -d BLK_DEV_SD -d BLK_DEV_NVME -d USB_STORAGE -d SCSI_UFSHCD \
+    -d SCSI_UFS_ROCKCHIP -d NVMEM_SYSFS -d DEVMEM -e BLK_DEV_INITRD -e RD_GZIP -e DEVTMPFS -e TMPFS -e PROC_FS -e SYSFS \
     -e NET -e INET -e PCI -e NETDEVICES -e ETHERNET -e NET_VENDOR_REALTEK -e R8169 -e REALTEK_PHY \
     -e FW_LOADER -e BINFMT_ELF -e BINFMT_SCRIPT -e UNIX -e IKCONFIG -e IKCONFIG_PROC \
     -e CMDLINE_FORCE --set-str CMDLINE 'rdinit=/init panic=0' -d MODULES -d MMC_BLOCK -d MTD -d SPI_ROCKCHIP_SFC -d SPI_SPIDEV \
@@ -35,7 +38,9 @@ for flag in BLK_DEV_INITRD RD_GZIP R8169 TMPFS DEVTMPFS CMDLINE_FORCE INET PCI B
     grep -Fx "CONFIG_$flag=y" .config
 done
 if grep -E '^CONFIG_(MMC_BLOCK|MTD|SPI_SPIDEV)=[ym]' .config; then exit 1; fi
+PYTHONPATH="$base/recovery" python3 -B -c 'from pathlib import Path; from kernel_audit import check_config; check_config(Path(".config").read_bytes())'
 make -j"$(nproc)" Image
 cp arch/arm64/boot/Image "$base/recovery/Image"
 cp .config "$base/recovery/kernel.config"
 (cd "$base/recovery" && sha256sum Image kernel.config > KernelHashes)
+python3 "$base/recovery/kernel_audit.py" --root "$base/recovery"

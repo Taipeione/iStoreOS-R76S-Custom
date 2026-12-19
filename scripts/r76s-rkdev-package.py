@@ -196,6 +196,15 @@ def main() -> int:
     source_info = json.loads(args.source_build_info.resolve().read_text(encoding="utf-8"))
     if source_info["kernel_release"] != "7.3.9" or source_info["project_id"] != "taipeione.r76s.openwrt.v2":
         raise SystemExit("wrong kernel or project")
+    if (source_info.get("repository") != "Taipeione/iStoreOS-R76S-Custom" or
+            source_info.get("device") != "friendlyarm_nanopi-r76s" or
+            source_info.get("target") != "rockchip/armv8" or
+            type(source_info.get("source_run")) is not int or source_info["source_run"] <= 0):
+        raise SystemExit("missing build identity or wrong target")
+    if "GITHUB_RUN_ID" in os.environ and (
+            str(source_info["source_run"]) != os.environ["GITHUB_RUN_ID"] or
+            source_info.get("source_commit") != os.environ["GITHUB_SHA"]):
+        raise SystemExit("source firmware from another build")
     for name in REQUIRED_TEMPLATE:
         if not (template / name).is_file():
             raise SystemExit(f"missing official template file: {name}")
@@ -270,7 +279,7 @@ def main() -> int:
                 "kernel": {"start_lba": 73728, "size_mib": 40, "source": "generated zero sentinel"},
                 "boot": {"start_lba": 155648, "size_mib": 32, "source": "generated ext2"},
                 "recovery": {"start_lba": 221184, "size_mib": 32, "source": "not written by config.cfg"},
-                "rootfs": {"start_lba": 286720, "size_mib": 1280, "source": "Run #24 SquashFS, 512 MiB payload"},
+                "rootfs": {"start_lba": 286720, "size_mib": 1280, "source": f"Run {source_info['source_run']} SquashFS, 512 MiB payload"},
                 "userdata": {"start_lba": 2908160, "size_mib": 1536, "source": "generated ext2"},
                 "opt": {"start_lba": 6053888, "size_mib": "grow", "source": "generated ext2 seed"},
             },
@@ -289,6 +298,7 @@ def main() -> int:
             "repository": "Taipeione/iStoreOS-R76S-Custom",
             "project_id": source_info["project_id"],
             "source_commit": source_info["source_commit"],
+            "source_run": source_info["source_run"],
             "openwrt_version": source_info["openwrt_version"],
             "openwrt_commit": source_info["openwrt_commit"],
             "kernel_release": source_info["kernel_release"],

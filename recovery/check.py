@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import struct
+from kernel_audit import inspect
 from pathlib import Path
 
 
@@ -46,8 +47,13 @@ for flag in ("R8169","RD_GZIP","BLK_DEV_INITRD","CMDLINE_FORCE","PCIE_ROCKCHIP_D
     require("CONFIG_"+flag+"=y" in config, flag)
 for flag in ("MMC_BLOCK","MTD","SPI_SPIDEV","MODULES"):
     require("CONFIG_"+flag+"=y" not in config, flag)
+evidence = inspect(Path("Image").read_bytes(), Path("kernel.config").read_bytes(),
+                   os.environ["GITHUB_SHA"], os.environ["GITHUB_RUN_ID"])
+require(evidence == json.loads(Path("RecoveryKernelAudit.json").read_text()), "kernel output changed")
+require(int(os.environ["KERNEL_RUN"]) == evidence["source_run"], "kernel from another run")
 info = dict(version="R76S-V2.0.0", kernel="7.3.9", commit=os.environ["GITHUB_SHA"],
             source_run=int(os.environ["GITHUB_RUN_ID"]), kernel_run=os.environ["KERNEL_RUN"],
+            kernel_memory_bytes=evidence["memory_bytes"], embedded_config_matches=True,
             bytes=len(fit), spare=(32<<20)-len(fit), images=images,
             sha256=hashlib.sha256(fit).hexdigest(), hardware="NOT TESTED",
             release_eligible=False, live_install=False, status="CANDIDATE_STATIC_ONLY")

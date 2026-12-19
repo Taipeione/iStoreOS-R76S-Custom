@@ -8,6 +8,11 @@ hold() {
 "$bb" mount -t sysfs sysfs /sys || hold
 "$bb" mount -t tmpfs -o size=600m,nosuid,nodev,noexec tmpfs /tmp || hold
 exec >/tmp/status 2>&1
+# A preflight-only kernel should not expose a block device or /dev/mem.
+[ ! -e /dev/mem ] || hold
+for dev in /sys/class/block/*; do
+    [ ! -e "$dev" ] || hold
+done
 "$bb" grep -aq 'friendlyarm,nanopi-r76s' /proc/device-tree/compatible || hold
 [ -s /ota-public.pem ] && [ -s /client.pem ] && [ -s /server.key ] && [ -s /server.pem ] || hold
 for n in $("$bb" seq 1 30); do
