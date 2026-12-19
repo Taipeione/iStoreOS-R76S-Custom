@@ -1,0 +1,53 @@
+#!/usr/bin/lua
+-- Called under the restore lock. A reachable web server alone cannot confirm OTA.
+local fs=require "nixio.fs"
+local sys=require "luci.sys"
+local uci=require("uci").cursor()
+local package="r76s_ota_state"
+local function get(k) return uci:get(package,"state",k) end
+local function read(p) return (fs.readfile(p) or ""):gsub("%s+$","") end
+local function set(k,v) assert(uci:set(package,"state",k,v)) end
+local function call(name)
+    return sys.call("/usr/libexec/r76s/"..name.." >/tmp/r76s-ota-postboot.log 2>&1")==0
+end
+local result="/tmp/r76s-ota-result"
+local restored="/tmp/r76s-ota-restored"
+local function stop(reason)
+    fs.writefile(result,reason)
+    io.stderr:write(reason.."\n")
+    os.exit(1)
+end
+if get("pending")~="1" then return end
+local boot=read("/proc/sys/kernel/random/boot_id")
+local source=get("source_boot")
+local tx=get("transaction")
+if not source or #source~=36 or #boot~=36 or not tx or tx=="" or get("phase")~="prepared" then
+    stop("missing_record")
+end
+if boot==source then stop("awaiting_reboot") end
+local release=read("/etc/openwrt_release")
+local version=release:match("DISTRIB_REVISION='([^']+)'")
+if not version or not version:match("^R76S%-V2%.%d+%.%d+$") or version~=get("target_version")
+   or release:match("DISTRIB_TARGET='([^']+)'")~="rockchip/armv8"
+   or not get("target_release") or release:match("DISTRIB_RELEASE='([^']+)'")~=get("target_release") then stop("wrong_version") end
+local kernel=read("/proc/sys/kernel/osrelease")
+if kernel=="" or kernel~=get("target_kernel") then stop("wrong_kernel") end
+if not call("gpt.py postboot") then stop("wrong_media") end
+-- A temporarily unreachable DNS upstream must not trigger repeated restarts.
+if read(restored)~=tx then
+    if not call("r76s-service-manager restore custom") then stop("restore_failed") end
+    if not call("r76s-config-migrate") then stop("migration_failed") end
+    assert(fs.writefile(restored,tx))
+end
+if not call("r76s-healthcheck") then stop("health_failed") end
+set("phase","complete")
+set("observed_version",version)
+set("observed_kernel",kernel)
+set("observed_boot",boot)
+set("pending","0")
+for _,name in ipairs({"standard_preserve","standard_passwall_init","standard_passwall2_init",
+                       "standard_smartdns_init","standard_adguardhome_init"}) do
+    if get(name) then assert(uci:delete(package,"state",name)) end
+end
+assert(uci:commit(package))
+fs.writefile(result,"complete")

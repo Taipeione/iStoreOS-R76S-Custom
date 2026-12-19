@@ -51,6 +51,15 @@ def main() -> int:
           and "/proc/self/mountinfo" in controller and "/device/type" in controller)
     check("launch and flash both block conflicting transactions",
           "state.phase=='launching' or state.phase=='flashing'" in text)
+    result = (ota.parent / "r76s-ota-result").read_text()
+    check("postboot version, disk and service checks precede completion",
+          0 <= result.find("boot==source") < result.find('version~=get("target_version")') <
+          result.find('kernel~=get("target_kernel")') < result.find('call("gpt.py postboot")') <
+          result.find('call("r76s-service-manager restore custom")') < result.find('call("r76s-healthcheck")') <
+          result.find('set("pending","0")') and 'sys.argv[1:]==["postboot"]' in disk)
+    check("backup includes the committed restore transaction",
+          "/etc/config/r76s_ota_state" in (root/"files/lib/upgrade/keep.d/r76s-ota").read_text()
+          and "etc/config/r76s_ota_state 2>/dev/null')==snapshot" in text)
     check("OTA image is restricted to R76S sysupgrade", "sysupgrade%.img%.gz" in text and "-TF-squashfs" not in text)
     check("V1.4.6 direct OTA is explicitly blocked", "V1.4.6" in compat_text and "direct" in compat_text and "not" in compat_text.lower())
     check("same-layout V2 OTA route is documented", "same verified eMMC partition layout" in compat_text)

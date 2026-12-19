@@ -79,7 +79,7 @@ class KernelTests(unittest.TestCase):
             repo, root = Path(tmp)/"repo", Path(tmp)/"device"
             shutil.copytree(path.parents[1]/"files", repo/"files")
             shutil.copytree(repo/"files", root)
-            (root/"lib").mkdir()
+            self.assertTrue((root/"lib/upgrade/keep.d/r76s-ota").is_file())
             share = root/"usr/share/r76s"
             share.mkdir(parents=True)
             (share/"openwrt-v2").write_text("taipeione.r76s.openwrt.v2")
@@ -94,6 +94,9 @@ class KernelTests(unittest.TestCase):
             tree = Path(tmp)/"out"
             audit.unpack_root(fs,image,tree)
             self.assertEqual(audit.check_overlay(tree,repo),audit.check_overlay(root,repo))
+            (tree/"lib/upgrade/keep.d/r76s-ota").write_text("/etc/config/r76s")
+            with self.assertRaisesRegex(ValueError,"modified overlay"):
+                audit.check_overlay(tree,repo)
 
     def test_phy_build_evidence(self):
         builtin = ["kernel/drivers/net/phy/realtek/realtek.ko"]

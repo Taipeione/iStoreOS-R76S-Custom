@@ -30,6 +30,8 @@ service_init_state() {
 
 if [ "$CUSTOM_PENDING" = 1 ]; then
     /etc/init.d/r76s-ota-restore start || restore_error 'custom OTA restore failed; pending retained'
+    # V2 commits the pending flag and both snapshots together after health checks.
+    [ ! -f /usr/share/r76s/openwrt-v2 ] || exit 0
 fi
 
 if [ "$CUSTOM_PENDING" != 1 ] && [ "$STANDARD_PRESERVE" = 1 ]; then

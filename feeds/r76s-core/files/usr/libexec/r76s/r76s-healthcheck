@@ -8,6 +8,8 @@ set -u
 failed=0
 printf '%s\n' 'R76S_PLUGIN_HEALTH_BEGIN'
 
+services="$(/usr/libexec/r76s/r76s-service-manager status 2>/dev/null)" || exit 1
+[ -n "$services" ] || exit 1
 while IFS='	' read -r name intent link installed mode; do
     [ -n "$name" ] || continue
     if [ "$installed" != 1 ]; then
@@ -55,7 +57,7 @@ while IFS='	' read -r name intent link installed mode; do
             ;;
     esac
 done <<EOF_STATUS
-$(/usr/libexec/r76s/r76s-service-manager status 2>/dev/null || true)
+$services
 EOF_STATUS
 
 if dig @127.0.0.1 example.com A +time=2 +tries=1 +noall +comments 2>/dev/null \

@@ -183,6 +183,13 @@ end
 
 local function set_pending_target(m)
     local uci=require('uci').cursor()
+    local boot=read('/proc/sys/kernel/random/boot_id'):match('^([%x%-]+)%s*$')
+    assert(boot and #boot==36,'无法读取本次启动标识')
+    assert(uci:get('r76s_ota_state','state','pending')~='1' and
+        uci:get('r76s_ota_state','state','standard_preserve')~='1','上一次升级尚未完成恢复')
+    assert(uci:set('r76s_ota_state','state','source_boot',boot))
+    assert(uci:set('r76s_ota_state','state','target_kernel',m.kernel))
+    assert(uci:set('r76s_ota_state','state','target_release',m.openwrt_version))
     assert(uci:set('r76s_ota_state','state','target_version',m.version))
     assert(uci:set('r76s_ota_state','state','transaction',transaction))
     assert(uci:set('r76s_ota_state','state','phase','prepared'))
@@ -190,6 +197,7 @@ local function set_pending_target(m)
 end
 
 local function clear_pending_target()
+    sys.call("uci -q set r76s_ota_state.state.phase='failed' >/dev/null 2>&1")
     sys.call("uci -q set r76s_ota_state.state.pending='0' >/dev/null 2>&1")
     sys.call("uci -q commit r76s_ota_state >/dev/null 2>&1")
 end
@@ -210,7 +218,9 @@ local function backup_configuration()
     local stat=fs.stat(part)
     assert(stat and stat.size and stat.size>0,'配置备份为空；详情见 '..log)
     assert(call('tar -tzf '..q(part)),'配置备份归档校验失败；详情见 '..log)
-    fs.remove(final)
+    local snapshot=read('/etc/config/r76s_ota_state')
+    assert(#snapshot>0 and sys.exec('tar -xzOf '..q(part)..' etc/config/r76s_ota_state 2>/dev/null')==snapshot,
+           '备份中缺少本次升级恢复记录或内容不一致')
     assert(fs.rename(part,final),'配置备份原子替换失败')
     return final
 end
@@ -289,6 +299,7 @@ local function transaction_body()
         persist({phase='verified',version=m.version,size=m.size})
         if phase=='install' then
             assert(call('/usr/libexec/r76s/r76s-service-manager reconcile'),'服务状态冲突，已停止升级')
+            set_pending_target(m)
             preserve_started=true
             persist({phase='preserving',version=m.version,size=m.size})
             preserve_state()
@@ -297,10 +308,11 @@ local function transaction_body()
             local backup_stat=fs.stat(backup)
             assert(backup_stat and backup_stat.size and backup_stat.size>0,'配置备份为空')
             persist({phase='backup_verified',version=m.version,size=m.size,backup_size=backup_stat.size})
-            set_pending_target(m)
             persist({phase='prepared',version=m.version,size=m.size,backup_size=backup_stat.size})
             persist({phase='launching',version=m.version,size=m.size})
-            local launch_rc=call('(sleep 2; /sbin/sysupgrade '..q(image)..' >/tmp/r76s-sysupgrade.log 2>&1) &')
+            local launch_rc=sys.call('(sleep 2; /sbin/sysupgrade '..q(image)..
+                ' || echo failed >'..q(run..'/handoff-failed')..
+                ') </dev/null >/tmp/r76s-sysupgrade.log 2>&1 &')==0
             assert(launch_rc,'sysupgrade 启动失败，未刷写设备')
             flash_launched=true
             persist({phase='flashing',version=m.version,size=m.size})

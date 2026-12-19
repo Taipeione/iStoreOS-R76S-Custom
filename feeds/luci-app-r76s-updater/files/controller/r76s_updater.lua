@@ -222,9 +222,37 @@ local function download_info(latest)
     }
 end
 
+local function install_info(current)
+    local uci = require("uci").cursor()
+    local function state(k) return uci:get("r76s_ota_state","state",k) end
+    local progress = jsonc.parse(readfile("/tmp/r76s-ota/state.json")) or {}
+    local phase = progress.phase
+    local target = state("target_version")
+    local result = trim(readfile("/tmp/r76s-ota-result"))
+    local pending = state("pending") == "1"
+    local step
+    if fs.access("/tmp/r76s-ota/handoff-failed") then
+        step = "handoff_failed"
+    elseif phase == "preserving" or phase == "backing_up" or phase == "backup_verified" or
+           phase == "prepared" or phase == "launching" or phase == "flashing" then
+        step = phase
+    elseif pending then
+        step = result ~= "" and result or "postboot"
+    elseif state("phase") == "complete" and target and state("observed_version") == target and
+           state("observed_kernel") == current.kernel and current.revision == target and
+           state("source_boot") and state("observed_boot") and state("source_boot") ~= state("observed_boot") then
+        step = "complete"
+    elseif state("phase") == "failed" or (phase == "failed" and progress.operation == "install") then
+        step = "failed"
+    end
+    return {phase=step or "idle", target=target, pending=pending,
+            busy=pending or (step ~= nil and step ~= "complete" and step ~= "failed")}
+end
+
 local function build_status()
     local current = release_info()
     local channel = selected_channel()
+    local install = install_info(current)
     local latest = latest_info()
     local boot = boot_info()
     local download = download_info(latest)
@@ -269,6 +297,7 @@ local function build_status()
     return {
         current = current,
         key_ready = key_ready,
+        install = install,
         refresh_error = tonumber(readfile("/tmp/r76s-ota/refresh-error")),
         auto_check = require("uci").cursor():get("r76s","main","auto_check") ~= "0",
         channel = channel,
@@ -286,7 +315,7 @@ local function build_status()
         is_latest = is_latest,
         update_available = update_available,
         status_text = status_text,
-        can_install = update_available and boot.safe and download.state == "done" and verify.sha256 == "pass" and verify.metadata == "pass" and verify.ota_signature == "pass" and verify.sysupgrade == "pass"
+        can_install = not install.busy and update_available and boot.safe and download.state == "done" and verify.sha256 == "pass" and verify.metadata == "pass" and verify.ota_signature == "pass" and verify.sysupgrade == "pass"
     }
 end
 

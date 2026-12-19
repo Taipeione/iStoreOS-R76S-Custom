@@ -156,6 +156,9 @@ jobs:
           lua5.1 scripts/test_r76s_boot_media.lua
           lua5.1 scripts/test_r76s_ota_interlock.lua
           lua5.1 scripts/test_r76s_ota_refresh.lua
+          lua5.1 scripts/test_r76s_ota_result.lua
+          node scripts/test_r76s_ota_view.js
+          for f in feeds/r76s-core/files/usr/libexec/r76s/r76s-{watchdog,healthcheck,service-manager} files/etc/init.d/r76s-ota-restore files/etc/uci-defaults/99-r76s-v110-ota-restore; do sh -n "$f"; done
           sh -n feeds/r76s-core/files/usr/libexec/r76s/r76s-ota-check
           node --check feeds/luci-app-r76s-status/files/htdocs/luci-static/resources/r76s/home.js
           node scripts/test_r76s_home.js

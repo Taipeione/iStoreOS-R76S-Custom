@@ -125,6 +125,10 @@ restore() {
     # Restore UCI intent first, without touching any other configuration item.
     committed=""
     while IFS='|' read -r name init uci_key owner _group; do
+        if [ ! -x "$INIT/$init" ]; then
+            [ -z "$(state_value "$name" init)" ] || fail "previously installed service missing: $name"
+            continue
+        fi
         [ "$uci_key" != "-" ] || continue
         value="$(state_value "$name" intent)"
         case "$value" in 0|1) ;; *) fail "missing $name intent snapshot" ;; esac
@@ -147,6 +151,9 @@ EOF_RESTORE_UCI
     done <<EOF_RESTORE_LINKS
 $(records)
 EOF_RESTORE_LINKS
+    # PassWall startup invokes the manager again. Drop the mutation lock
+    # after restoring UCI and links so its check can acquire it.
+    flock -u 8
     # Start only services that were both configured/enabled and enabled at boot.
     while IFS='|' read -r name init uci_key owner _group; do
         [ -x "$INIT/$init" ] || continue

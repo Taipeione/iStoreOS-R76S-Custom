@@ -29,6 +29,10 @@ service_init_state() {
 
 start() {
     [ "$(uci -q get r76s_ota_state.state.pending 2>/dev/null)" = 1 ] || return 0
+    if [ -f /usr/share/r76s/openwrt-v2 ] || [ -n "$(uci -q get r76s_ota_state.state.source_boot)" ]; then
+        flock -n -o /var/run/r76s-ota-restore.lock /usr/libexec/r76s/r76s-ota-result
+        return $?
+    fi
     if [ -x /usr/libexec/r76s/r76s-service-manager ]; then
         /usr/libexec/r76s/r76s-service-manager restore custom || return 1
         uci -q set r76s_ota_state.state.phase='complete' || return 1

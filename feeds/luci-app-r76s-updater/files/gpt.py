@@ -235,7 +235,9 @@ def live(ota=False):
 
 if __name__=="__main__":
     try:
-        if sys.argv[1:]==["ota"]:
+        if sys.argv[1:]==["postboot"]:
+            live(ota=True)
+        elif sys.argv[1:]==["ota"]:
             with open("/tmp/firmware.img","rb") as file:
                 check_ota_image(file)
             live(ota=True)

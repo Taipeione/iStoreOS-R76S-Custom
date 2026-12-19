@@ -290,6 +290,10 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
       <table class="table r76s-table">
 
         <tr class="tr">
+          <th scope="row" class="td">安装与恢复</th>
+          <td class="td" id="r76s-result" role="status">暂无升级记录</td>
+        </tr>
+        <tr class="tr">
           <th scope="row" class="td">下载进度</th>
           <td class="td">
             <div class="r76s-progress" aria-hidden="true">
@@ -414,6 +418,68 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
   var API = '<%=api_base%>';
   var pollTimer = null;
   var verifying = false;
+  var monitoring = false;
+  var expectedTarget = null;
+  var latestVersion = null;
+  var stages = {
+    idle:'暂无升级记录', preserving:'正在保存服务状态', backing_up:'正在备份配置',
+    backup_verified:'备份校验通过', prepared:'升级准备完成', launching:'正在启动系统升级',
+    flashing:'已提交升级，等待设备重启，请勿断电', awaiting_reboot:'等待设备重启',
+    postboot:'正在核对启动版本和恢复配置', complete:'启动版本、内核、分区和服务检查通过',
+    missing_record:'缺少升级记录，已停止恢复', wrong_version:'启动版本与目标不符，已停止恢复',
+    wrong_kernel:'内核版本不匹配，已停止恢复', wrong_media:'启动介质或项目不匹配，已停止恢复',
+    restore_failed:'服务恢复失败，已保留快照', migration_failed:'配置迁移失败，已保留快照',
+    health_failed:'服务或 DNS 检查未通过，稍后自动复查',
+    handoff_failed:'系统升级命令失败，请查看 /tmp/r76s-sysupgrade.log，勿重复刷写',
+    failed:'升级准备失败，未确认安装'
+  };
+
+  function showStage(info) {
+    byId('r76s-result').textContent =
+      (info.target ? info.target + ' · ' : '') + (stages[info.phase] || '升级结果待核实');
+  }
+
+  function watchInstall() {
+    if (monitoring) return;
+    monitoring = true;
+    var deadline = Date.now() + 15 * 60 * 1000;
+    function poll() {
+      if (!monitoring) return;
+      if (Date.now() >= deadline) {
+        monitoring = false;
+        showMessage('15 分钟内未确认升级结果。请检查原管理地址或使用 TF 恢复，不要重复刷写。');
+        return;
+      }
+      request('status','GET',function(data,code) {
+        if (!monitoring) return;
+        if (data && data.status && data.status.install) {
+          var info = data.status.install;
+          if (expectedTarget && info.target !== expectedTarget) {
+            showMessage('等待本次升级记录，请勿重复提交。');
+            setTimeout(poll, 4000);
+            return;
+          }
+          showStage(info);
+          if (info.phase === 'complete' || info.phase === 'failed' || info.phase === 'handoff_failed' ||
+              info.phase === 'missing_record' || /^wrong_/.test(info.phase)) {
+            monitoring = false;
+            showMessage('');
+            render(data.status);
+            return;
+          }
+        } else if (code === 401 || code === 403 || code === 200) {
+          // Session expiry after reboot returns a login page. Never retry POST.
+          monitoring = false;
+          window.location.reload();
+          return;
+        } else {
+          showMessage('正在等待管理页面恢复连接，请勿断电。');
+        }
+        setTimeout(poll, 4000);
+      });
+    }
+    setTimeout(poll, 2000);
+  }
 
   function byId(id) {
     return document.getElementById(id);
@@ -429,6 +495,7 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
       true
     );
 
+    if (action === 'status') xhr.timeout = 8000;
     xhr.setRequestHeader(
       'X-Requested-With',
       'XMLHttpRequest'
@@ -497,6 +564,11 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
     if (!s)
       return;
 
+    latestVersion = s.latest && s.latest.revision;
+    var install = s.install || {phase:'idle'};
+    showStage(install);
+    if (install.busy && install.phase !== 'handoff_failed' && install.phase !== 'missing_record' &&
+        !/^wrong_/.test(install.phase)) watchInstall();
     byId('r76s-current').textContent =
       ((s.current && s.current.revision) || '未知') + ' · Linux ' + ((s.current && s.current.kernel) || '未知');
 
@@ -649,6 +721,10 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
         '暂不可安装';
     }
 
+    if (install.busy || monitoring) {
+      installBtn.disabled = downloadBtn.disabled = byId('r76s-check').disabled = true;
+      return;
+    }
     if (downloading) {
       startPolling();
     }
@@ -868,11 +944,21 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
       '请勿断电。'
     );
 
+    byId('r76s-check').disabled = byId('r76s-download').disabled = true;
+    expectedTarget = latestVersion;
+    watchInstall();
     request(
       'install',
       'POST',
-      function(data) {
+      function(data, code) {
+        if (!monitoring) return;
+        if (!code || code === 502 || code === 504) {
+          showMessage('连接中断，正在核实升级状态。请勿重复提交。');
+          watchInstall();
+          return;
+        }
         if (!data || !data.ok) {
+          monitoring = false;
           byId('r76s-install').textContent =
             '在线升级并保留配置';
 
@@ -893,6 +979,7 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
 
         byId('r76s-install').textContent =
           '设备正在升级...';
+        watchInstall();
       }
     );
   };
