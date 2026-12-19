@@ -1,0 +1,2 @@
+# Unified diff context contains a mandatory prefix before tabs and blank lines.
+build/v2/patches-7.3/*.patch whitespace=-space-before-tab,-blank-at-eol

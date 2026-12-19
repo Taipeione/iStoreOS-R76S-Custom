@@ -18,7 +18,9 @@
   "third_party": {
     "passwall": "701d982a26ee0b960d248754b8f8868f6f18fb59",
     "passwall_packages": "9178f2e627a1a104b0b35d1c47a7672dff42c970",
-    "passwall2": "2de5aee7a4c704a5b689fdab47b97a18ad11c1a2"
+    "passwall2": "2de5aee7a4c704a5b689fdab47b97a18ad11c1a2",
+    "store": "a97ace34f2da358a015b094d326bba2697697f2e",
+    "third_party": "dc60ee0b25f01dbc0a072f4a5ed1a944f7c3c053"
   },
   "third_party_overrides": {
     "dns2socks": {
@@ -37,5 +39,12 @@
     "http_timeout_seconds": 120,
     "reason": "Run #16 shadowsocks-rust dependency download failed with curl HTTP2 framing error; retain the package and use HTTP/1.1-compatible Cargo transport with bounded retries."
   },
-  "audit_note": "Third-party refs are inherited from the V1.4.6 baseline and are not release-approved until APK/25.12 compatibility checks pass."
+  "audit_note": "Third-party refs are inherited from the V1.4.6 baseline and are not release-approved until APK/25.12 compatibility checks pass.",
+  "linux": {
+    "version": "7.3.9",
+    "commit": "d88db0afbbce4f1e9d73fcd16ec4ed872b6a5bc5",
+    "sha256": "0b4e36affa68dcfe85fee4575e1760060fbf5d47b1794d63f9509c1a5dcc34ae",
+    "dts_sha256": "c46651f70ab61f32fc75ef10bc340a7cbb7b2dc67d8b0929ff9cf4ad4f59c46a",
+    "source": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.9.tar.xz"
+  }
 }

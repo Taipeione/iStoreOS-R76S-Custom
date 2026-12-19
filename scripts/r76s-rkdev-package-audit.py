@@ -94,7 +94,7 @@ def main() -> int:
         script_text = script.read_bytes()[64:].decode("ascii", "ignore")
         if "${devnum}:8 uuid" not in script_text or "${devnum}:6 ${kernel_addr_r} kernel.img" not in script_text:
             raise SystemExit("boot.scr does not use GPT p8 rootfs / p6 boot")
-        for marker in (b"ARM64 OpenWrt FIT", b"friendlyarm,nanopi-r76s", b"Linux-6.12.112"):
+        for marker in (b"ARM64 OpenWrt FIT", b"friendlyarm,nanopi-r76s", b"Linux-7.3.9"):
             if marker not in fit.read_bytes():
                 raise SystemExit(f"boot FIT missing marker {marker!r}")
     for line in (package / "SHA256SUMS").read_text().splitlines():

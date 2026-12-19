@@ -22,7 +22,7 @@ EXPECTED_DEVICE = "friendlyarm,nanopi-r76s"
 EXPECTED_BOARD = "friendlyarm_nanopi-r76s"
 EXPECTED_TARGET = "rockchip/armv8"
 EXPECTED_VERSION = "25.12.6"
-EXPECTED_KERNEL = "6.12.112"
+EXPECTED_KERNEL = "7.3.9"
 
 
 def sha256(path: Path) -> str:
@@ -99,6 +99,7 @@ def main() -> int:
     kernel_type, kernel_offset, kernel_size = partition(raw, 1)
     root_type, root_offset, root_size = partition(raw, 2)
     require(kernel_type == 0x83 and root_type == 0x83, "unexpected partition type")
+    require(0 < kernel_offset < kernel_offset + kernel_size <= root_offset, "overlapping partitions")
     require(kernel_offset + kernel_size <= len(raw), "kernel partition exceeds image")
     require(root_offset + root_size <= len(raw), "rootfs partition exceeds image")
     require(raw[root_offset : root_offset + 4] == b"hsqs", "rootfs is not SquashFS")
@@ -121,7 +122,7 @@ def main() -> int:
     boot_makefile = source_root / "target/linux/rockchip/image/Makefile"
     bootscript = source_root / "target/linux/rockchip/image/default.bootscript"
     device_recipe = source_root / "target/linux/rockchip/image/armv8.mk"
-    dts_patch = source_root / "target/linux/rockchip/patches-6.12/052-v6.19-arm64-dts-rockchip-Add-devicetree-for-the-FriendlyElec-Na.patch"
+    dts_patch = image.parent / "rk3576-nanopi-r76s.dts"
     for path in (boot_makefile, bootscript, device_recipe, dts_patch):
         require(path.is_file(), f"missing source evidence: {path}")
     makefile_text = boot_makefile.read_text(errors="replace")

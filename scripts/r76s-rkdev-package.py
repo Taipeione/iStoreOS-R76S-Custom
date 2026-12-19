@@ -34,7 +34,7 @@ REQUIRED_TEMPLATE = (
     "parameter.txt", "config.cfg",
 )
 SUPPORTING_TEMPLATE = ("idbloader.img", "config.ini", "info.conf")
-FIT_MARKERS = (b"ARM64 OpenWrt FIT", b"friendlyarm,nanopi-r76s", b"Linux-6.12.112")
+FIT_MARKERS = (b"ARM64 OpenWrt FIT", b"friendlyarm,nanopi-r76s", b"Linux-7.3.9")
 
 
 def sha256(path: Path) -> str:
@@ -288,7 +288,7 @@ def main() -> int:
             "source_commit": source_info.get("source_commit", "3383d9f8a4398b0909bc3f83d1af2d72a3755a77"),
             "openwrt_version": source_info.get("openwrt_version", "25.12.6"),
             "openwrt_commit": source_info.get("openwrt_commit", "64900e756efa667774214f9c6b17c113222e01f7"),
-            "kernel_release": source_info.get("kernel_release", "6.12.112"),
+            "kernel_release": source_info.get("kernel_release", "7.3.9"),
             "target": source_info.get("target", "rockchip/armv8"),
             "device": source_info.get("device", "friendlyarm_nanopi-r76s"),
             "soc": "RK3576",

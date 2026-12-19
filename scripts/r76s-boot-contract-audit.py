@@ -129,7 +129,7 @@ def openwrt_checks(openwrt_report: Dict[str, object]) -> Dict[str, bool]:
             for marker in (
                 "ARM64 OpenWrt FIT",
                 "friendlyarm,nanopi-r76s",
-                "Linux-6.12.112",
+                "Linux-7.3.9",
             )
         ),
         "openwrt_rootfs_squashfs": bool(openwrt_report["rootfs_squashfs"]),

@@ -44,7 +44,7 @@ define Package/luci-app-r76s-updater/install
 	$(INSTALL_DIR) $(1)/usr/share/r76s
 
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/gpt.py $(1)/usr/libexec/r76s/gpt.py
-	$(INSTALL_DATA) $(PKG_BUILD_DIR)/ota-public.pem $(1)/usr/share/r76s/ota-public.pem
+	if [ -f $(PKG_BUILD_DIR)/ota-public.pem ]; then $(INSTALL_DATA) $(PKG_BUILD_DIR)/ota-public.pem $(1)/usr/share/r76s/ota-public.pem; fi
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/controller/r76s_updater.lua $(1)/usr/lib/lua/luci/controller/r76s_updater.lua
 	$(CP) $(PKG_BUILD_DIR)/view/r76s_updater/* $(1)/usr/lib/lua/luci/view/r76s_updater/
 

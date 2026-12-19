@@ -1,0 +1,59 @@
+"""Stage the R76S-only Linux port in a clean, pinned OpenWrt checkout."""
+from pathlib import Path
+import json
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+LOCK = json.loads((ROOT/'config/r76s-v2-sources.lock.json').read_text())
+PORT = LOCK['linux']
+# Ordered OpenWrt deltas. Do not replay 6.12 SoC/DTS backports over native 7.3.
+PATCHES = {
+    'generic/pending': '205 600 610 630 640 641 655 670 671 683 690 700',
+    'generic/hack': '205 249 253 600 610 645 650 661 820 910 911 920',
+    'rockchip/patches': '136',
+}
+
+
+def change(path, before, after):
+    text = path.read_text()
+    if text.count(before) != 1:
+        raise ValueError(f'{path}: unexpected upstream context for {before!r}')
+    path.write_text(text.replace(before, after))
+
+
+def stage(ow):
+    rev = subprocess.check_output(['git','rev-parse','HEAD'], cwd=ow, text=True).strip()
+    if rev != LOCK['openwrt']['commit']:
+        raise ValueError('OpenWrt commit mismatch')
+    linux = ow/'target/linux'
+    generic = linux/'generic'
+    rock = linux/'rockchip'
+    change(rock/'Makefile','KERNEL_PATCHVER:=6.12','KERNEL_PATCHVER:=7.3')
+    (generic/'kernel-7.3').write_text('LINUX_VERSION-7.3 = .9\nLINUX_KERNEL_HASH-7.3.9 = '+PORT['sha256']+'\n')
+    for folder in (generic, rock/'armv8'):
+        shutil.copyfile(folder/'config-6.12',folder/'config-7.3')
+    cfg = rock/'armv8/config-7.3'
+    change(cfg, '# CONFIG_ROCKCHIP_SARADC is not set', 'CONFIG_ROCKCHIP_SARADC=y')
+    change(generic/'config-7.3', '# CONFIG_NETFILTER_NETLINK is not set', 'CONFIG_NETFILTER_NETLINK=y')
+    # Since nfnetlink.o is linked into netfilter.o, it cannot be a standalone ko.
+    change(ow/'include/netfilter.mk',
+           '$(eval $(call nf_add,NFNETLINK,CONFIG_NETFILTER_NETLINK, $(P_XT)nfnetlink))',
+           'KCONFIG_NFNETLINK:=CONFIG_NETFILTER_NETLINK=y')
+    for key, numbers in PATCHES.items():
+        dst = linux/(key+'-7.3')
+        dst.mkdir()
+        for number in numbers.split():
+            src, = (linux/(key+'-6.12')).glob(number+'-*.patch')
+            shutil.copyfile(src, dst/src.name)
+    for patch in sorted((ROOT/'build/v2/patches-7.3').glob('*.patch')):
+        shutil.copyfile(patch, generic/'hack-7.3'/patch.name)
+    # Resolve renamed/new symbols before syncconfig. Hash the effective config.
+    change(ow/'include/kernel-defaults.mk', "grep '=[ym]' $(LINUX_DIR)/.config.set |",
+           "$(KERNEL_MAKE) olddefconfig\n\tgrep '=[ym]' $(LINUX_DIR)/.config |")
+    print('OpenWrt', rev, 'Linux', PORT['version'], PORT['commit'])
+
+
+if __name__ == '__main__':
+    stage(Path(sys.argv[1]).resolve())

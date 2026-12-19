@@ -28,6 +28,7 @@ def main() -> int:
     guide_text = guide.read_text(encoding="utf-8") if guide.is_file() else ""
     compat_text = compat.read_text(encoding="utf-8") if compat.is_file() else ""
     restore_text = restore.read_text(encoding="utf-8") if restore.is_file() else ""
+    check("V2 project and channel isolation", "R76S-stable" not in text and "R76S-openwrt-v2-stable" in text and "m.project_id=='taipeione.r76s.openwrt.v2'" in text)
     check("OTA backend exists", ota.is_file())
     check("signed metadata verification is required", "openssl pkeyutl -verify" in text)
     check("SHA256 verification is required", "sha256sum" in text and "m.sha256" in text)

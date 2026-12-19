@@ -93,7 +93,7 @@ end
 
 local function release_tag(channel)
     assert(channel=='stable','只支持正式稳定 OTA 通道')
-    return 'R76S-stable'
+    return 'R76S-openwrt-v2-stable'
 end
 
 local function channel_url(channel,name)
@@ -102,7 +102,7 @@ end
 
 local function revision(s)
     local a,b,c=s:match('^R76S%-V(%d+)%.(%d+)%.(%d+)$')
-    if not a then return nil end
+    if not a or #a>3 or #b>4 or #c>4 then return nil end
     return tonumber(a)*100000000+tonumber(b)*10000+tonumber(c)
 end
 
@@ -118,12 +118,16 @@ end
 local function manifest()
     assert(call('openssl pkeyutl -verify -pubin -inkey /usr/share/r76s/ota-public.pem -rawin -in '..q(run..'/ota.json')..' -sigfile '..q(run..'/ota.json.sig')),'OTA 元数据签名无效')
     local m=json.parse(read(run..'/ota.json'))
-    assert(type(m)=='table' and m.schema_version==1 and revision(m.version or ''),'OTA 元数据格式无效')
+    assert(type(m)=='table' and m.schema_version==2 and revision(m.version or ''),'OTA 元数据格式无效')
+    assert(m.project_id=='taipeione.r76s.openwrt.v2' and m.channel=='R76S-openwrt-v2-stable','升级项目或通道不匹配')
+    assert(m.layout=='r76s-mbr-64-512' and m.filesystem=='squashfs' and m.package_manager=='apk','升级布局不匹配')
+    assert(m.kernel=='7.3.9' and m.version:match('^R76S%-V2%.'),'内核或主版本不兼容')
+    assert(read('/tmp/sysinfo/board_name'):match('^friendlyarm,nanopi%-r76s%s*$'),'当前设备型号不兼容')
     assert(m.target=='rockchip/armv8' and m.openwrt_version=='25.12.6','OTA 目标平台或 OpenWrt 版本不兼容')
     local supported=false
     for _,d in ipairs(m.supported_devices or {}) do if d=='friendlyarm,nanopi-r76s' then supported=true end end
     assert(supported,'OTA 固件不支持 friendlyarm,nanopi-r76s')
-    assert(type(m.image)=='string' and m.image:match('friendlyarm_nanopi%-r76s.*sysupgrade%.img%.gz$'),'OTA 镜像必须是 R76S sysupgrade 镜像')
+    assert(type(m.image)=='string' and m.image==m.version..'-squashfs-sysupgrade.img.gz' and m.image:match('sysupgrade%.img%.gz$'),'OTA 镜像必须是 R76S sysupgrade 镜像')
     assert(m.url==repository..m.version..'/'..m.image,'OTA 镜像地址不规范')
     assert(type(m.sha256)=='string' and #m.sha256==64 and m.sha256:match('^%x+$'),'OTA SHA256 无效')
     assert(type(m.size)=='number' and m.size>0 and m.size<1024*1024*1024,'OTA 镜像大小无效')

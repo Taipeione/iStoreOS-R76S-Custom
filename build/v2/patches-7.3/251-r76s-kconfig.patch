@@ -1,0 +1,68 @@
+Expose OpenWrt package options for 7.3 without changing NFNETLINK to tristate.
+--- a/crypto/Kconfig
++++ b/crypto/Kconfig
+@@ -54,5 +54,5 @@
+ 
+ config CRYPTO_ALGAPI
+-	tristate
++	tristate "CRYPTO_ALGAPI"
+ 	select CRYPTO_ALGAPI2
+ 	help
+@@ -63,5 +63,5 @@
+ 
+ config CRYPTO_AEAD
+-	tristate
++	tristate "CRYPTO_AEAD"
+ 	select CRYPTO_AEAD2
+ 	select CRYPTO_ALGAPI
+@@ -81,5 +81,5 @@
+ 
+ config CRYPTO_SKCIPHER
+-	tristate
++	tristate "CRYPTO_SKCIPHER"
+ 	select CRYPTO_SKCIPHER2
+ 	select CRYPTO_ALGAPI
+@@ -91,5 +91,5 @@
+ 
+ config CRYPTO_HASH
+-	tristate
++	tristate "CRYPTO_HASH"
+ 	select CRYPTO_HASH2
+ 	select CRYPTO_ALGAPI
+@@ -100,5 +100,5 @@
+ 
+ config CRYPTO_RNG
+-	tristate
++	tristate "CRYPTO_RNG"
+ 	select CRYPTO_RNG2
+ 	select CRYPTO_ALGAPI
+--- a/lib/Kconfig
++++ b/lib/Kconfig
+@@ -312,14 +312,14 @@
+ #
+ config TEXTSEARCH
+-	bool
++	bool "TEXTSEARCH"
+ 
+ config TEXTSEARCH_KMP
+-	tristate
++	tristate "TEXTSEARCH_KMP"
+ 
+ config TEXTSEARCH_BM
+-	tristate
++	tristate "TEXTSEARCH_BM"
+ 
+ config TEXTSEARCH_FSM
+-	tristate
++	tristate "TEXTSEARCH_FSM"
+ 
+ config BTREE
+--- a/net/Kconfig
++++ b/net/Kconfig
+@@ -489,5 +489,5 @@
+ 
+ config PAGE_POOL
+-	bool
++	bool "PAGE_POOL"
+ 
+ config PAGE_POOL_STATS

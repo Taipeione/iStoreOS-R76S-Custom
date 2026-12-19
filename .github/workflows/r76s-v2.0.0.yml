@@ -5,7 +5,6 @@ on:
   push:
     branches:
       - main
-      - codex/r76s-v2.0.0-openwrt-25.12
       - codex/r76s-v2.0.0-full-preservation
   workflow_dispatch:
     inputs:
@@ -38,11 +37,11 @@ on:
         default: ''
 
 permissions:
-  contents: write
+  contents: read
   actions: read
 
 concurrency:
-  group: r76s-v2.0.0-${{ github.ref }}
+  group: r76s-v2.0.0
   cancel-in-progress: false
 
 env:
@@ -162,7 +161,7 @@ jobs:
           assert lock['openwrt']['commit'] == '64900e756efa667774214f9c6b17c113222e01f7'
           assert lock['openwrt']['target'] == 'rockchip/armv8'
           assert lock['openwrt']['device'] == 'friendlyarm_nanopi-r76s'
-          assert lock['openwrt']['release_kernel'] == '6.12.112'
+          assert lock['linux']['version'] == '7.3.9'
           assert lock['cargo_network'] == {
               'http_multiplexing': False,
               'net_retry': 10,
@@ -316,7 +315,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential bison flex gawk gettext git libncurses-dev \
             libssl-dev libelf-dev python3 python3-distutils rsync unzip \
-            wget xsltproc zlib1g-dev file ccache time swig python3-pyelftools
+            wget xsltproc zlib1g-dev file ccache time swig python3-pyelftools squashfs-tools e2fsprogs
 
       - name: Restore OpenWrt download and compiler cache
         uses: actions/cache@v4
@@ -344,6 +343,7 @@ jobs:
           git -C "$RUNNER_TEMP/openwrt" fetch --depth 1 origin "$OPENWRT_COMMIT"
           git -C "$RUNNER_TEMP/openwrt" checkout --detach "$OPENWRT_COMMIT"
           cd "$RUNNER_TEMP/openwrt"
+          python3 "$GITHUB_WORKSPACE/build/v2/linux73.py" "$PWD"
           cp "$GITHUB_WORKSPACE/config/feeds-v2.conf" feeds.conf.default
           export DL_DIR="$RUNNER_TEMP/openwrt-dl"
           export CCACHE_DIR="$HOME/.cache/ccache"
@@ -364,7 +364,15 @@ jobs:
             "$RUNNER_TEMP/smartdns-runtime"
           mkdir -p package/r76s
           cp -a "$GITHUB_WORKSPACE/feeds/." package/r76s/
-          cp "$GITHUB_WORKSPACE/config/ota-public.pem" package/r76s/luci-app-r76s-updater/files/ota-public.pem
+          key="$GITHUB_WORKSPACE/config/ota-openwrt-v2.pem"
+          if test -s "$key"; then
+            openssl pkey -pubin -in "$key" -outform DER > "$RUNNER_TEMP/v2.der"
+            openssl pkey -pubin -in "$GITHUB_WORKSPACE/config/ota-public.pem" -outform DER > "$RUNNER_TEMP/legacy.der"
+            if cmp -s "$RUNNER_TEMP/legacy.der" "$RUNNER_TEMP/v2.der"; then exit 1; fi
+            cp "$key" package/r76s/luci-app-r76s-updater/files/ota-public.pem
+          else
+            echo '::warning::New OTA trust anchor absent. Installation and release disabled.'
+          fi
           cp -a "$GITHUB_WORKSPACE/files/." .
           # The clean-image root credential is supplied as a GitHub Actions
           # secret containing a crypt(3) hash. Never echo it, include it in
@@ -414,12 +422,17 @@ jobs:
           cp "$GITHUB_WORKSPACE/docs/R76S-V2.0.0-TEST-PLAN.md" "$RELEASE/TestPlan.md"
           cp "$GITHUB_WORKSPACE/docs/R76S-V2.0.0-SCHEDULED-REBOOT.md" "$RELEASE/Scheduled-Reboot.md"
           printf '%s\n' "$VERSION" > "$RELEASE/Version"
+          python3 "$GITHUB_WORKSPACE/scripts/r76s_kernel_audit.py" "$PWD" "$RELEASE"
           export RELEASE BUILD_LOG
           python3 - <<'PY'
           import json, os
           from pathlib import Path
           lock = json.loads(Path(os.environ['GITHUB_WORKSPACE'], 'config/r76s-v2-sources.lock.json').read_text())
+          kernel = json.loads(Path(os.environ['RELEASE'], 'KernelAudit.json').read_text())
           info = {
+              'project_id': 'taipeione.r76s.openwrt.v2',
+              'linux_commit': lock['linux']['commit'],
+              'feeds': kernel['feeds'],
               'version': os.environ['VERSION'],
               'repository': os.environ['GITHUB_REPOSITORY'],
               'source_commit': os.environ['GITHUB_SHA'],
@@ -427,8 +440,8 @@ jobs:
               'openwrt_version': os.environ['OPENWRT_VERSION'],
               'target': os.environ['TARGET'],
               'device': os.environ['DEVICE'],
-              'kernel_release': lock['openwrt']['release_kernel'],
-              'kmod_abi': lock['openwrt']['release_kmod_abi'],
+              'kernel_release': kernel['kernel_release'],
+              'kmod_abi': kernel['kmod_abi'],
               'builder': 'GitHub-hosted ubuntu-22.04 x86_64',
               'apk': True,
               'hardware_boot_tested': 'NOT TESTED',
@@ -492,7 +505,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           RELEASE=$(find "$RUNNER_TEMP/cloud-build" -name BuildInfo.json -printf '%h\n' | head -1)
-          IMAGE=$(find "$RELEASE" -maxdepth 1 -type f -name '*friendlyarm_nanopi-r76s*.img.gz' -print -quit)
+          IMAGE=$(find "$RELEASE" -maxdepth 1 -type f -name '*friendlyarm_nanopi-r76s-squashfs-sysupgrade.img.gz' -print -quit)
           test -n "$RELEASE" -a -s "$IMAGE"
           TF_OUT="$RUNNER_TEMP/tf-boot-test"
           mkdir -p "$TF_OUT"
@@ -587,6 +600,8 @@ jobs:
               'target': info.get('target') == 'rockchip/armv8',
               'device': info.get('device') == 'friendlyarm_nanopi-r76s',
               'openwrt_version': info.get('openwrt_version') == '25.12.6',
+              'kernel_release': info.get('kernel_release') == '7.3.9',
+              'project_id': info.get('project_id') == 'taipeione.r76s.openwrt.v2',
               'apk': info.get('apk') is True,
               'hardware_boot_tested': info.get('hardware_boot_tested') == 'NOT TESTED',
           }
@@ -876,7 +891,7 @@ jobs:
           ZIP="$RUNNER_TEMP/rk3576-usb-friendlywrt-25.12-20260806.zip"
           TEMPLATE_SHA=$(python3 -c 'import json; print(json.load(open("config/r76s-rkdev-template.lock.json"))["sha256"])')
           RELEASE=$(find "$RUNNER_TEMP/cloud-build" -name BuildInfo.json -printf '%h\n' | head -1)
-          IMAGE=$(find "$RELEASE" -maxdepth 1 -type f -name '*friendlyarm_nanopi-r76s*.img.gz' -print -quit)
+          IMAGE=$(find "$RELEASE" -maxdepth 1 -type f -name '*friendlyarm_nanopi-r76s-squashfs-sysupgrade.img.gz' -print -quit)
           test -n "$RELEASE" -a -s "$IMAGE"
           IMAGE_SHA=$(sha256sum "$IMAGE" | awk '{print $1}')
           OUT="$RUNNER_TEMP/rkdev/R76S-V2.0.0-RKDEV"
@@ -914,7 +929,7 @@ jobs:
           set -Eeuo pipefail
           TEMPLATE=$(cat "$RUNNER_TEMP/template/path")
           RELEASE=$(find "$RUNNER_TEMP/cloud-build" -name BuildInfo.json -printf '%h\n' | head -1)
-          IMAGE=$(find "$RELEASE" -maxdepth 1 -type f -name '*friendlyarm_nanopi-r76s*.img.gz' -print -quit)
+          IMAGE=$(find "$RELEASE" -maxdepth 1 -type f -name '*friendlyarm_nanopi-r76s-squashfs-sysupgrade.img.gz' -print -quit)
           mkdir -p "$RUNNER_TEMP/audit"
           set +e
           python3 scripts/r76s-rkdev-gpt-audit.py \
@@ -1205,4 +1220,6 @@ jobs:
           sha256sum -c SHA256SUMS
           refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$VERSION" --jq '.[].ref')
           if grep -Fxq "refs/tags/$VERSION" <<< "$refs"; then exit 1; fi
+          test -s "$GITHUB_WORKSPACE/config/ota-openwrt-v2.pem"
+          python3 -c 'import json; d=json.load(open("BuildInfo.json")); assert d["kernel_release"]=="7.3.9" and d["project_id"]=="taipeione.r76s.openwrt.v2"'
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$VERSION" --notes-file ReleaseReport.md ./*

@@ -29,7 +29,8 @@ SQUASHFS_MAGIC = b"hsqs"
 FIT_MARKERS = (
     b"ARM64 OpenWrt FIT",
     b"friendlyarm,nanopi-r76s",
-    b"Linux-6.12.112",
+    b"Linux-7.3.9",
+    b"Linux-6.12.112",  # Detect historical samples, never admit them in the gate.
 )
 
 
@@ -269,7 +270,7 @@ def main() -> int:
         },
         "blocking_reasons": [
             "Official template is GPT/multi-partition; OpenWrt artifact is MBR/two-partition.",
-            "Official template kernel/boot contract is FriendlyWrt Linux 6.1.141; target is OpenWrt Linux 6.12.112.",
+            "Official template kernel/boot contract is FriendlyWrt Linux 6.1.141; target is OpenWrt Linux 7.3.9.",
             "Official rootfs is Android sparse; target rootfs is OpenWrt SquashFS.",
             "No reviewed conversion contract proves SPL/U-Boot/FIT/DTS/bootargs compatibility.",
             "No non-production R76S boot test has been performed.",
@@ -282,7 +283,7 @@ def main() -> int:
                                                for marker in (
                                                    "ARM64 OpenWrt FIT",
                                                    "friendlyarm,nanopi-r76s",
-                                                   "Linux-6.12.112",
+                                                   "Linux-7.3.9",
                                                ))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
