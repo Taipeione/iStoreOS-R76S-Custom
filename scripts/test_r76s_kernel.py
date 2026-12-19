@@ -37,3 +37,56 @@ class KernelTests(unittest.TestCase):
                 (d/"other.ko").write_bytes(legacy)
                 with self.assertRaises(ValueError):
                     audit.inspect_root(Path(tmp))
+
+    def test_overlay_and_trust(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, root = Path(tmp)/"repo", Path(tmp)/"device"
+            shutil.copytree(path.parents[1]/"files", repo/"files")
+            shutil.copytree(repo/"files", root)
+            share = root/"usr/share/r76s"
+            share.mkdir(parents=True)
+            (share/"openwrt-v2").write_text("taipeione.r76s.openwrt.v2")
+            wrapper = root/"etc/rc.d/S99r76s-root-password"
+            wrapper.unlink()
+            wrapper.symlink_to("../init.d/r76s-root-password")
+            self.assertIn("etc/uci-defaults/90-r76s-v2-defaults",audit.check_overlay(root,repo))
+            key = share/"ota-public.pem"
+            key.write_text("unrelated")
+            with self.assertRaisesRegex(ValueError,"unexpected OTA"):
+                audit.check_overlay(root,repo)
+            (repo/"config").mkdir()
+            (repo/"config/ota-openwrt-v2.pem").write_text("v2")
+            with self.assertRaisesRegex(ValueError,"anchor mismatch"):
+                audit.check_overlay(root,repo)
+            key.write_text("v2")
+            audit.check_overlay(root,repo)
+            (root/"etc/uci-defaults/90-r76s-v2-defaults").unlink()
+            with self.assertRaisesRegex(ValueError,"missing overlay"):
+                audit.check_overlay(root,repo)
+
+    def test_squashfs_overlay_roundtrip(self):
+        self.roundtrip("squashfs")
+
+    def roundtrip(self, fs):
+        import shutil
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, root = Path(tmp)/"repo", Path(tmp)/"device"
+            shutil.copytree(path.parents[1]/"files", repo/"files")
+            shutil.copytree(repo/"files", root)
+            (root/"lib").mkdir()
+            share = root/"usr/share/r76s"
+            share.mkdir(parents=True)
+            (share/"openwrt-v2").write_text("taipeione.r76s.openwrt.v2")
+            wrapper = root/"etc/rc.d/S99r76s-root-password"
+            wrapper.unlink()
+            wrapper.symlink_to("../init.d/r76s-root-password")
+            image = Path(tmp)/"fixture.img"
+            if fs == "ext4":
+                subprocess.run(["mkfs.ext4","-q","-F","-d",root,image,"16M"],check=True)
+            else:
+                subprocess.run(["mksquashfs",root,image,"-noappend","-no-progress","-quiet"],check=True)
+            tree = Path(tmp)/"out"
+            audit.unpack_root(fs,image,tree)
+            self.assertEqual(audit.check_overlay(tree,repo),audit.check_overlay(root,repo))

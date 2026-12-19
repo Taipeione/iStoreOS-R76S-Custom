@@ -32,6 +32,37 @@ def check_manifest(text, magic):
     return abi
 
 
+def check_overlay(root, repo):
+    # OpenWrt creates the init symlink with rc.common during prepare_rootfs.
+    source = repo / "files"
+    checked = []
+    for original in sorted(source.rglob("*")):
+        if not original.is_file():
+            continue
+        name = original.relative_to(source).as_posix()
+        target = root / name
+        if name == "etc/rc.d/S99r76s-root-password" and target.is_symlink():
+            need(target.readlink() == Path("../init.d/r76s-root-password"), "wrong init target")
+        else:
+            need(target.is_file() and not target.is_symlink(), "missing overlay " + name)
+            need(target.read_bytes() == original.read_bytes(), "modified overlay " + name)
+            if original.stat().st_mode & 0o111:
+                need(target.stat().st_mode & 0o111, "non-executable " + name)
+        checked.append(name)
+    need("etc/uci-defaults/90-r76s-v2-defaults" in checked, "missing default profile")
+    anchor = repo / "config/ota-openwrt-v2.pem"
+    installed = root / "usr/share/r76s/ota-public.pem"
+    if anchor.is_file():
+        need(installed.is_file() and not installed.is_symlink() and
+             installed.read_bytes() == anchor.read_bytes(), "OTA anchor mismatch")
+    else:
+        need(not installed.exists() and not installed.is_symlink(), "unexpected OTA anchor")
+    marker = root / "usr/share/r76s/openwrt-v2"
+    need(marker.is_file() and marker.read_text().strip() == "taipeione.r76s.openwrt.v2",
+         "migration project mismatch")
+    return checked
+
+
 def inspect_root(root):
     modules, = (root/"lib/modules").iterdir()
     need(modules.name == VERSION, "module directory mismatch")
@@ -43,6 +74,18 @@ def inspect_root(root):
         drivers.add(ko.stem)
     need({"r8169","realtek"} <= drivers, "missing NIC modules")
     return sorted(drivers)
+
+
+def unpack_root(fs, part, root):
+    if fs == "squashfs":
+        run(["unsquashfs","-no-progress","-d",root,part],check=True)
+    else:
+        run(["e2fsck","-fn",part],check=True)
+        root.mkdir()
+        for folder in ("lib","etc","usr/libexec","usr/share/r76s"):
+            parent = (root/folder).parent
+            parent.mkdir(exist_ok=True,parents=True)
+            run(["debugfs","-R","rdump /"+folder+" "+str(parent),part],check=True)
 
 
 def audit(ow, out):
@@ -74,13 +117,9 @@ def audit(ow, out):
             part, root = Path(tmp)/"rootfs", Path(tmp)/"tree"
             part.write_bytes(raw[c:c+d])
             del raw
-            if fs == "squashfs":
-                run(["unsquashfs","-no-progress","-d",root,part],check=True)
-            else:
-                run(["e2fsck","-fn",part],check=True)
-                root.mkdir()
-                run(["debugfs","-R","rdump /lib "+str(root),part],check=True)
-            findings[fs] = dict(boot_start=a,root_start=c,root_size=d,modules=inspect_root(root))
+            unpack_root(fs, part, root)
+            findings[fs] = dict(boot_start=a,root_start=c,root_size=d,modules=inspect_root(root),
+                                overlay=check_overlay(root, Path(__file__).resolve().parents[1]))
     need(findings["squashfs"] == findings["ext4"], "rootfs kernel/layout mismatch")
     feeds = {p.name:check_output(["git","rev-parse","HEAD"],cwd=p,text=True).strip()
              for p in (ow/"feeds").iterdir() if (p/".git").exists()}
