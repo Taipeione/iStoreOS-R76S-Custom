@@ -1,0 +1,8 @@
+#!/bin/sh
+# BusyBox ntpd notifies procd after the stratum changes.
+if [ "$ACTION" = stratum ]; then
+    case "$stratum" in
+        [1-9]|1[0-5]) touch /var/run/r76s-time-synced ;;
+        *) rm -f /var/run/r76s-time-synced ;;
+    esac
+fi

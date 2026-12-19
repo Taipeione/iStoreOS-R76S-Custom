@@ -23,7 +23,8 @@ uci -q set network.wan6.reqprefix='auto'
 uci -q set dhcp.@dnsmasq[0].port='53'
 uci -q set dhcp.@dnsmasq[0].localservice='1'
 uci -q delete dhcp.@dnsmasq[0].server 2>/dev/null || true
-uci -q add_list dhcp.@dnsmasq[0].server='127.0.0.1#15355'
+# No proxy is running on a fresh install. Let netifd supply WAN resolvers.
+uci -q set dhcp.@dnsmasq[0].noresolv='0'
 
 uci -q set r76s.main.defaults_profile='r76s-v2-applied'
 uci -q set r76s.main.schema='2'

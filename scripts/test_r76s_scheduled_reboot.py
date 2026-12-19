@@ -34,6 +34,12 @@ class ScheduledRebootTests(unittest.TestCase):
         self.uci.write_text(
             """#!/bin/sh
 case "$3" in
+  r76s_reboot.main.monthday) echo "${TEST_MONTHDAY}" ;;
+  r76s_reboot.plan2.enabled) echo "${TEST_PLAN2}" ;;
+  r76s_reboot.plan2.mode) echo weekly ;;
+  r76s_reboot.plan2.hour) echo 17 ;;
+  r76s_reboot.plan2.minute) echo 55 ;;
+  r76s_reboot.plan2.weekdays) echo 2,6 ;;
   r76s_reboot.main.enabled) printf '%s\\n' "${TEST_ENABLED}" ;;
   r76s_reboot.main.mode) printf '%s\\n' "${TEST_MODE}" ;;
   r76s_reboot.main.hour) printf '%s\\n' "${TEST_HOUR}" ;;
@@ -54,12 +60,14 @@ esac
     def tearDown(self) -> None:
         self.temp.cleanup()
 
-    def sync(self, *, enabled="0", mode="daily", hour="3", minute="0", weekdays="1"):
+    def sync(self, *, enabled="0", mode="daily", hour="3", minute="0", weekdays="1", monthday="1", plan2=""):
         env = os.environ.copy()
         env.update({
             "PATH": f"{self.bin}:{env['PATH']}",
             "TEST_ENABLED": enabled,
             "TEST_MODE": mode,
+            "TEST_MONTHDAY": monthday,
+            "TEST_PLAN2": plan2,
             "TEST_HOUR": hour,
             "TEST_MINUTE": minute,
             "TEST_WEEKDAYS": weekdays,
@@ -156,6 +164,30 @@ esac
         config = (ROOT / "config/R76S-V2.config").read_text()
         self.assertIn("CONFIG_PACKAGE_luci-app-r76s-scheduled-reboot=y", config)
         self.assertTrue(INIT.exists())
+
+
+    def test_14_monthly_and_weekly(self):
+        result = self.sync(enabled="1",mode="monthly",monthday="31",plan2="1")
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn("0 3 31 * * /usr/libexec/r76s/r76s-scheduled-reboot run main",self.cron_text())
+        self.assertIn("55 17 * * 2,6 /usr/libexec/r76s/r76s-scheduled-reboot run plan2",self.cron_text())
+        self.assertEqual(self.sync(plan2="1").returncode,0)
+        self.assertNotIn("run main",self.cron_text())
+        self.assertIn("run plan2",self.cron_text())
+
+    def test_15_reject_cron_injection(self):
+        self.sync(enabled="1")
+        before=self.cron_text()
+        for day in ["0","32","1;echo X","*","2,3"]:
+            self.assertNotEqual(self.sync(enabled="1",mode="monthly",monthday=day).returncode,0)
+            self.assertEqual(self.cron_text(),before)
+
+    def test_16_unclosed_marker_preserves_other_tasks(self):
+        self.sync()
+        before="# BEGIN R76S-SCHEDULED-REBOOT\n0 * * * * /usr/bin/example\n"
+        self.crontab.write_text(before)
+        self.assertNotEqual(self.sync(enabled="1").returncode,0)
+        self.assertEqual(self.cron_text(),before)
 
 
 if __name__ == "__main__":

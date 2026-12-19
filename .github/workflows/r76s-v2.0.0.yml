@@ -151,6 +151,10 @@ jobs:
       - name: Validate repository gates and locked source metadata
         run: |
           set -Eeuo pipefail
+          lua5.1 scripts/test_r76s_telemetry.lua
+          node --check feeds/luci-app-r76s-status/files/htdocs/luci-static/resources/r76s/home.js
+          node scripts/test_r76s_home.js
+          python3 -m unittest scripts.test_r76s_kernel
           python3 build/v2/preflight.py --repo . | tee -a "$RUNNER_TEMP/source-validation/source-validation.md"
           python3 - <<'PY'
           import json
@@ -210,6 +214,7 @@ jobs:
           cp config/feeds-v2.conf "$OPENWRT_DIR/feeds.conf.default"
           git -C "$OPENWRT_DIR" config --global --add safe.directory "$OPENWRT_DIR"
           "$OPENWRT_DIR/scripts/feeds" update -a
+          python3 build/v2/feeds.py "$OPENWRT_DIR"
           "$OPENWRT_DIR/scripts/feeds" install -a
           sh scripts/r76s-patch-third-party-sources.sh \
             "$OPENWRT_DIR/package/feeds/passwall_packages/dns2socks/Makefile"
@@ -276,10 +281,13 @@ jobs:
             sh -n feeds/luci-app-r76s-scheduled-reboot/files/root/etc/init.d/r76s-scheduled-reboot
             luac5.1 -p feeds/luci-app-r76s-scheduled-reboot/files/controller/r76s_scheduled_reboot.lua
             python3 scripts/test_r76s_scheduled_reboot.py
-            echo 'R76S_SCHEDULED_REBOOT_AUDIT=PASS tests=13 skipped=0'
+
           } 2>&1 | tee "$RUNNER_TEMP/scheduled-reboot/scheduled-reboot-tests.txt"
-          grep -q 'R76S_SCHEDULED_REBOOT_AUDIT=PASS tests=13 skipped=0' \
-            "$RUNNER_TEMP/scheduled-reboot/scheduled-reboot-tests.txt"
+          log="$RUNNER_TEMP/scheduled-reboot/scheduled-reboot-tests.txt"
+          grep -Fxq OK "$log"
+          count=$(awk '/^Ran [0-9]+ tests/ {print $2}' "$log")
+          test "$count" -ge 16
+          echo "R76S_SCHEDULED_REBOOT_AUDIT=PASS tests=$count skipped=0" | tee -a "$log"
 
       - name: Upload scheduled reboot audit
         if: always()
@@ -356,6 +364,7 @@ jobs:
           echo "CARGO_HTTP_TIMEOUT=$CARGO_HTTP_TIMEOUT"
           ccache --zero-stats || true
           ./scripts/feeds update -a
+          python3 "$GITHUB_WORKSPACE/build/v2/feeds.py" "$PWD"
           ./scripts/feeds install -a
           sh "$GITHUB_WORKSPACE/scripts/r76s-stage-smartdns-runtime.sh" \
             "$GITHUB_WORKSPACE/feeds/luci-app-r76s-updater" \
@@ -401,7 +410,8 @@ jobs:
             "$GITHUB_WORKSPACE/config/rules/r76s-rules.json" \
             "$RUNNER_TEMP/r76s-app-rules.json" "$PW1" "$PW2"
           cp "$GITHUB_WORKSPACE/config/R76S-V2.config" .config
-          make defconfig
+          make defconfig 2>&1 | tee "$RUNNER_TEMP/defconfig.log"
+          if grep -F 'recursive dependency detected' "$RUNNER_TEMP/defconfig.log"; then exit 1; fi
           grep -Fx 'CONFIG_PACKAGE_luci-app-r76s-updater=y' .config
           grep -Fx 'CONFIG_PACKAGE_python3=y' .config
           echo 'BUILD_STAGE=target-kernel-and-packages-rootfs-firmware'

@@ -1,6 +1,9 @@
 module("luci.controller.r76s_status", package.seeall)
 -- R76S V1.2: read-only status, no calls to modify router configuration.
 function index()
+    local home=entry({"admin","r76s_home"},template("r76s_status/home"),_("首页"),1)
+    home.dependent=false
+    entry({"admin","r76s_home","sample"},call("sample")).leaf=true
     local e = entry({"admin", "status", "r76s"}, call("action_status"), _("R76S 状态中心"), 90)
     e.dependent = false
     entry({"admin","status","r76s","data"},call("action_data")).leaf=true
@@ -14,8 +17,8 @@ local function running(cmd)
 end
 local function snapshot()
     local d = {}
-    d.model = "FriendlyElec NanoPi R76S"
-    d.soc = "Rockchip RK3576"
+    d.model = query("cat /tmp/sysinfo/model")
+    d.soc = (require("nixio.fs").readfile("/proc/device-tree/compatible") or ""):match("rockchip,rk%d+") or ""
     d.kernel = query("uname -r 2>/dev/null")
     d.arch = query("uname -m 2>/dev/null")
     d.uptime = query("uptime 2>/dev/null")
@@ -60,4 +63,11 @@ function action_data()
     http.header('Cache-Control','no-store')
     http.prepare_content('application/json')
     http.write_json(snapshot())
+end
+
+function sample()
+    local http=require "luci.http"
+    http.header("Cache-Control","no-store")
+    http.prepare_content("application/json")
+    http.write_json(require("luci.model.r76s.telemetry").snapshot())
 end

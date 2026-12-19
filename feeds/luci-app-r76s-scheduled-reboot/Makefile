@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-r76s-scheduled-reboot
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 PKGARCH:=all
 
 include $(INCLUDE_DIR)/package.mk
@@ -16,7 +16,7 @@ define Package/luci-app-r76s-scheduled-reboot
 endef
 
 define Package/luci-app-r76s-scheduled-reboot/description
- LuCI and cron management for an opt-in R76S daily or weekly reboot schedule.
+ LuCI and cron management for an opt-in R76S daily, weekly or monthly reboot schedule.
 endef
 
 define Build/Compile

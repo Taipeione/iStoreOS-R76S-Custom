@@ -2,7 +2,9 @@
 # R76S scheduled reboot manager. Configuration is opt-in and cron is managed
 # as one atomic, uniquely marked block.
 
-set -eu
+set -efu
+umask 077
+slot=main
 
 CONFIG_NAME="${R76S_REBOOT_CONFIG_NAME:-r76s_reboot}"
 CRONTAB="${R76S_REBOOT_CRONTAB:-/etc/crontabs/root}"
@@ -14,7 +16,7 @@ END='# END R76S-SCHEDULED-REBOOT'
 COMMAND='/usr/libexec/r76s/r76s-scheduled-reboot run'
 
 uci_get() {
-	uci -q get "$CONFIG_NAME.main.$1" 2>/dev/null || true
+	uci -q get "$CONFIG_NAME.$slot.$1" 2>/dev/null || true
 }
 
 valid_number() {
@@ -58,7 +60,12 @@ read_settings() {
 	minute=$(uci_get minute)
 	weekdays=$(uci_get weekdays)
 	[ "$enabled" = 0 ] || [ "$enabled" = 1 ] || return 1
-	[ "$mode" = daily ] || [ "$mode" = weekly ] || return 1
+	[ "$mode" = daily ] || [ "$mode" = weekly ] || [ "$mode" = monthly ] || return 1
+	monthday='*'
+	if [ "$mode" = monthly ]; then
+		monthday=$(uci_get monthday)
+		valid_number "$monthday" 1 31 || return 1
+	fi
 	valid_number "$hour" 0 23 || return 1
 	valid_number "$minute" 0 59 || return 1
 	if [ "$mode" = weekly ]; then
@@ -74,48 +81,73 @@ write_crontab() {
 	trap 'rm -f "$tmp"' EXIT INT TERM
 	if [ -f "$CRONTAB" ]; then
 		awk -v begin="$BEGIN" -v end="$END" '
-			$0 == begin { skip=1; next }
-			$0 == end { skip=0; next }
+			$0 == begin { if (skip) exit 2; skip=1; next }
+			$0 == end { if (!skip) exit 2; skip=0; next }
 			!skip { print }
-		' "$CRONTAB" > "$tmp"
+			END { if (skip) exit 2 }
+		' "$CRONTAB" > "$tmp" || return 1
 	fi
-	if [ "$enabled" = 1 ]; then
-		printf '%s\n%s %s * * %s %s\n%s\n' \
-			"$BEGIN" "$minute" "$hour" "$weekdays" "$COMMAND" "$END" >> "$tmp"
-	fi
-	chmod 600 "$tmp"
-	mv -f "$tmp" "$CRONTAB"
+	active=0
+	for slot in main plan2 plan3 plan4 plan5 plan6 plan7 plan8; do
+		if [ "$slot" != main ] && [ -z "$(uci_get enabled)" ]; then continue; fi
+		read_settings || return 1
+		[ "$enabled" = 1 ] || continue
+		if [ "$active" = 0 ]; then printf '%s\n' "$BEGIN" >> "$tmp" || return 1; fi
+		active=1
+		printf '%s %s %s * %s %s %s\n' "$minute" "$hour" "$monthday" "$weekdays" "$COMMAND" "$slot" >> "$tmp" || return 1
+	done
+	if [ "$active" = 1 ]; then printf '%s\n' "$END" >> "$tmp" || return 1; fi
+	chmod 600 "$tmp" || return 1
+	mv -f "$tmp" "$CRONTAB" || return 1
 	trap - EXIT INT TERM
 	"$CRON_INIT" restart >/dev/null 2>&1 || return 1
 }
 
 sync_schedule() {
-	read_settings || {
-		"$LOGGER" -t r76s-scheduled-reboot 'invalid schedule configuration; cron unchanged'
-		return 1
-	}
-	write_crontab || {
-		"$LOGGER" -t r76s-scheduled-reboot 'unable to update cron schedule'
-		return 1
-	}
-	if [ "$enabled" = 1 ]; then
-		"$LOGGER" -t r76s-scheduled-reboot "schedule synchronized: $mode $hour:$minute $weekdays"
-	else
-		"$LOGGER" -t r76s-scheduled-reboot 'schedule disabled and cron entry removed'
+	write_crontab || { "$LOGGER" -t r76s-scheduled-reboot 'invalid schedule or cron update failed'; return 1; }
+	"$LOGGER" -t r76s-scheduled-reboot "cron synchronized active=$active"
+}
+
+pending=/var/run/r76s-reboot-pending
+record() {
+	"$LOGGER" -t r76s-scheduled-reboot "$1"
+	printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> /var/run/r76s-reboot-events
+}
+
+safe() {
+	[ ! -e /tmp/r76s-ota/lock ] && [ ! -e /tmp/sysupgrade ] && [ ! -e /var/lock/r76s-disk ] || return 1
+	for proc in sysupgrade partx resize2fs e2fsck mkfs.ext4 blockdev dd fdisk parted; do
+		if pidof "$proc" >/dev/null 2>&1; then return 1; fi
+	done
+	if [ "$slot" != manual ]; then
+		[ -f /var/run/r76s-time-synced ] || return 1
+		awk '$1 >= 600 {ok=1} END {exit !ok}' /proc/uptime || return 1
+		read_settings && [ "$enabled" = 1 ] || return 1
 	fi
 }
 
 run_reboot() {
-	"$LOGGER" -t r76s-scheduled-reboot 'scheduled reboot executing'
+	case "$slot" in manual|main|plan[2-8]) ;; *) return 1 ;; esac
+	safe || { record "blocked $slot"; return 1; }
+	mkdir "$pending" || return 1
 	(
-		sleep 1
-		"$REBOOT_BIN"
-	) >/dev/null 2>&1 &
+		trap 'rm -f "$pending/cancel" "$pending/deadline"; rmdir "$pending"' EXIT
+		delay=60
+		if [ "$slot" = manual ]; then delay=2; fi
+		echo $(( $(date +%s) + delay )) > "$pending/deadline"
+		record "countdown $slot"
+		sleep "$delay"
+		if [ -e "$pending/cancel" ]; then record "cancelled $slot"; exit 0; fi
+		safe || { record "blocked $slot"; exit 1; }
+		record "requested $slot"
+		"$REBOOT_BIN" || { record "failed $slot"; exit 1; }
+	) </dev/null >/dev/null 2>&1 &
 }
 
 case "${1:-}" in
 	sync) sync_schedule ;;
-	run) run_reboot ;;
-	manual) run_reboot ;;
-	*) echo "usage: $0 {sync|run|manual}" >&2; exit 2 ;;
+	run) slot=${2:-main}; run_reboot ;;
+	manual) slot=manual; run_reboot ;;
+	cancel) [ -d "$pending" ] && touch "$pending/cancel" ;;
+	*) echo "usage: $0 {sync|run|manual|cancel}" >&2; exit 2 ;;
 esac

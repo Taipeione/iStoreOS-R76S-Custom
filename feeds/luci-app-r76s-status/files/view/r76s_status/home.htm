@@ -1,0 +1,27 @@
+<%+header%>
+<style>
+#r76{--bg:#f1f5f9;--card:#fff;--ink:#11283b;--muted:#536679;--line:#dce5eb;--down:#007870;--up:#6355c5;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,sans-serif;padding:clamp(12px,2.5vw,34px);border-radius:20px;box-sizing:border-box}
+#r76[data-theme=dark]{--bg:#101820;--card:#192733;--ink:#eff6ff;--muted:#adc1d2;--line:#304657;--down:#54ded0;--up:#b4a1ff;color-scheme:dark}
+#r76 *{box-sizing:border-box}#r76 h1,#r76 h2,#r76 p{margin:0;color:inherit;border:0;padding:0}#r76 h1{font-size:clamp(20px,3vw,32px);letter-spacing:-.02em;font-weight:650}
+#r76 h2{font-size:15px;font-weight:600;margin-bottom:12px}#r76 small,#r76 p{color:var(--muted);font-size:13px}
+#r76 .bar,#r76 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+#r76 .row{padding:8px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}#r76 .row b{font-weight:550;text-align:right;font-variant-numeric:tabular-nums}
+#r76 section{background:var(--card);border:1px solid var(--line);border-radius:17px;padding:18px;min-width:0}
+#r76 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0}
+#r76 .wide{grid-column:1/-1}#r76 .stat{font-size:clamp(18px,2.4vw,28px);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+#r76 button,#r76 select,#r76 input{color:var(--ink);background:var(--card);border:1px solid var(--line);height:36px;max-width:100%;padding:0 10px;border-radius:10px;cursor:pointer;font-size:14px}
+#r76 .layout{display:grid;grid-template-columns:minmax(170px,21%) 1fr;gap:16px}
+#r76 aside{margin:16px 0}#r76 aside a{color:var(--ink);text-decoration:none;flex:1;padding:6px 4px;transition:color .15s}
+#r76 aside a:hover,#r76 aside button{color:var(--down)}#r76 aside button{border:none;background:transparent;font-size:19px}
+#r76 aside .bar{gap:0;margin:3px 0}#r76 svg{width:100%;height:120px;display:block;margin-top:14px;background:repeating-linear-gradient(0deg,var(--line) 0 1px,transparent 1px 30px)}
+#r76 progress{width:100%;height:8px;accent-color:var(--down)}#r76 .shut{display:block}#r76 .shut aside{display:none}
+@media(max-width:760px){#r76 .layout,#r76 .grid{display:block}#r76 section{margin:10px 0}#r76 aside nav{display:grid;grid-template-columns:1fr 1fr;gap:4px}}
+</style>
+<div id="r76" data-base="<%=luci.dispatcher.build_url('admin')%>">
+<div class="bar"><div><small id="r76state" role="status"></small><h1 id="r76title">R76S</h1><p id="r76meta"></p></div>
+<div class="bar"><button id="r76menu" type="button">☰</button><select id="r76theme" aria-label="外观"></select><button type="button" id="r76lang"></button></div></div>
+<div class="layout" id="r76layout"><aside><input type="search" id="r76search" autocomplete="off"/><nav id="r76links"></nav></aside>
+<div style="min-width:0" class="grid" id="r76grid"></div></div>
+</div>
+<script src="<%=resource%>/r76s/home.js"></script>
+<%+footer%>

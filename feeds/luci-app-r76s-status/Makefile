@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-r76s-status
 PKG_VERSION:=1.4.1
-PKG_RELEASE:=6
+PKG_RELEASE:=7
 PKGARCH:=all
 
 include $(INCLUDE_DIR)/package.mk
@@ -37,6 +37,7 @@ define Package/luci-app-r76s-status/install
 	$(INSTALL_DATA) ./files/view/r76s_adguardhome/status.htm $(1)/usr/lib/lua/luci/view/r76s_adguardhome/status.htm
 	$(INSTALL_DATA) ./files/controller/r76s_wireguard.lua $(1)/usr/lib/lua/luci/controller/r76s_wireguard.lua
 	$(INSTALL_DATA) ./files/view/r76s_wireguard/status.htm $(1)/usr/lib/lua/luci/view/r76s_wireguard/status.htm
+	$(INSTALL_DATA) ./files/model/r76s/telemetry.lua $(1)/usr/lib/lua/luci/model/r76s/telemetry.lua
 	$(INSTALL_DATA) ./files/model/r76s/services.lua $(1)/usr/lib/lua/luci/model/r76s/services.lua
 	$(INSTALL_DATA) ./files/controller/r76s_ip_policy.lua $(1)/usr/lib/lua/luci/controller/r76s_ip_policy.lua
 	$(INSTALL_DATA) ./files/view/r76s_ip_policy/status.htm $(1)/usr/lib/lua/luci/view/r76s_ip_policy/status.htm
