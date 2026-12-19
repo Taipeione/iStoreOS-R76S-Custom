@@ -128,10 +128,19 @@ def audit(ow, out):
     shutil.copyfile(manifest, out/"PackageList.txt")
     shutil.copyfile(k/".config", out/"KernelConfig.txt")
     shutil.copyfile(k/"arch/arm64/boot/dts/rockchip/rk3576-nanopi-r76s.dts", out/"rk3576-nanopi-r76s.dts")
+    helper = Path(__file__).resolve().parents[1]/"feeds/luci-app-r76s-updater/files/gpt.py"
+    disk_spec = spec_from_file_location("ota_disk",helper)
+    disk = module_from_spec(disk_spec)
+    disk_spec.loader.exec_module(disk)
     findings = {}
     for fs in ("squashfs", "ext4"):
         image, = out.glob("*nanopi-r76s-"+fs+"-sysupgrade.img.gz")
+        if fs=="squashfs":
+            with image.open("rb") as file:
+                disk.check_ota_image(file)
         raw, meta, _ = tf.decode_image(image)
+        disk.mbr_v2(raw[:512])
+        need(len(raw)==disk.IMAGE_SIZE, "unexpected disk image length")
         need(meta["supported_devices"] == [tf.EXPECTED_DEVICE] and raw[510:512]==b"\x55\xaa", "board or MBR")
         _, a, b = tf.partition(raw, 1)
         _, c, d = tf.partition(raw, 2)

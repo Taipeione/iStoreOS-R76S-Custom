@@ -34,6 +34,16 @@ def main() -> int:
     check("SHA256 verification is required", "sha256sum" in text and "m.sha256" in text)
     check("R76S device check is required", "friendlyarm,nanopi-r76s" in text)
     check("sysupgrade compatibility test is required", "/sbin/sysupgrade -T" in text)
+    disk = (root/"feeds/luci-app-r76s-updater/files/gpt.py").read_text()
+    controller = (root/"feeds/luci-app-r76s-updater/files/controller/r76s_updater.lua").read_text()
+    check("actual eMMC and image layout compared before sysupgrade test",
+          0 <= text.find("gpt.py ota") < text.find("/sbin/sysupgrade -T") and
+          all(token in disk for token in ("check_ota_image(file)", "mbr_v2(device.read(512))",
+              "check_boot_identity(disk.name", "export_bootdevice", "export_partdevice rootpart 2")))
+    check("startup media never inferred from MMC numbering", "/tmp/.bootdisk" not in text+controller
+          and "/proc/self/mountinfo" in controller and "/device/type" in controller)
+    check("launch and flash both block conflicting transactions",
+          "state.phase=='launching' or state.phase=='flashing'" in text)
     check("OTA image is restricted to R76S sysupgrade", "sysupgrade%.img%.gz" in text and "-TF-squashfs" not in text)
     check("V1.4.6 direct OTA is explicitly blocked", "V1.4.6" in compat_text and "direct" in compat_text and "not" in compat_text.lower())
     check("same-layout V2 OTA route is documented", "same verified eMMC partition layout" in compat_text)

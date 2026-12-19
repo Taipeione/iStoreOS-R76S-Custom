@@ -14,6 +14,7 @@ local transaction=nil
 local lock_acquired=false
 local preserve_started=false
 local flash_launched=false
+local can_record_failure=false
 
 local function q(s) return "'"..s:gsub("'","'\\''").."'" end
 local function read(p) return fs.readfile(p) or '' end
@@ -50,7 +51,7 @@ local function acquire_lock(operation)
 
     local owner=read(run..'/lock/pid'):match('(%d+)') or ''
     local tx=read(run..'/lock/transaction'):gsub('%s+$','')
-    if pid_alive(owner) then
+    if owner=='' or pid_alive(owner) then
         error('OTA 正在执行：'..(tx~='' and tx or '当前事务'))
     end
     -- The owner is gone. A stale lock is safe to reclaim; the state file
@@ -80,7 +81,7 @@ end
 
 local function reject_flashing_state()
     local state=json.parse(read(run..'/state.json'))
-    if type(state)=='table' and state.phase=='flashing' then
+    if type(state)=='table' and (state.phase=='launching' or state.phase=='flashing') then
         error('OTA 已进入刷写阶段，请等待设备重启')
     end
 end
@@ -107,9 +108,10 @@ local function revision(s)
 end
 
 local function fetch(url,dst)
+    local is_image=(dst==image..'.part')
+    if not is_image then fs.remove(dst) end
     local options='curl --continue-at - --fail --location --proto =https --proto-redir =https '..
         '--connect-timeout 15 --max-time 3600 --retry 5 --retry-delay 3 --retry-connrefused '
-    local is_image=(dst==image..'.part')
     local redirect=is_image and (' --progress-bar 2>'..q(progress)) or ' >/dev/null 2>&1'
     local rc=sys.call(options..q(url)..' -o '..q(dst)..redirect)
     assert(rc==0,'下载失败；已保留 .part 文件，可继续下载 (RC='..tostring(rc)..')')
@@ -175,8 +177,11 @@ if arg[1]=='status' then io.write(read(run..'/state.json')); os.exit(0) end
 local phase=arg[1] or 'check'
 local ok,err=false,nil
 local function transaction_body()
-    reject_flashing_state()
     acquire_lock(phase)
+    -- Re-read the durable phase after obtaining the lock. A late caller
+    -- must never replace a prior launching/flashing marker with a failure.
+    reject_flashing_state()
+    can_record_failure=true
     assert(not fs.access('/var/run/r76s-migration') and not fs.access('/var/run/r76s-reboot-pending'),'配置迁移或重启正在进行')
     if phase=='channel' then
         assert((arg[2] or 'stable')=='stable','V2.0.0 不支持测试 OTA 通道')
@@ -228,16 +233,10 @@ local function transaction_body()
         local supported=false
         for _,d in ipairs(meta.supported_devices or {}) do if d=='friendlyarm,nanopi-r76s' then supported=true end end
         assert(supported,'固件 metadata 设备不匹配')
+        assert(call('/usr/libexec/r76s/gpt.py ota'),'eMMC、启动分区或镜像布局校验失败，禁止跨布局升级')
         assert(call('/sbin/sysupgrade -T '..q(image)),'sysupgrade -T 校验失败')
         persist({phase='verified',version=m.version,size=m.size})
         if phase=='install' then
-            assert(call('/usr/libexec/r76s/gpt.py legacy'), '禁止跨布局写入或无法确认启动盘')
-            local boot=read('/tmp/.bootdisk'):match('DEVNAME=([^\r\n]+)')
-            assert(boot=='mmcblk0' or boot=='mmcblk2','启动盘识别失败')
-            local uuid=read('/proc/cmdline'):match('root=PARTUUID=([%w%-]+)')
-            local root=read('/proc/mounts'):match('([^%s]+)%s+/rom%s+') or ''
-            if uuid then root=sys.exec('blkid -t '..q('PARTUUID='..uuid)..' -o device'):match('([^\r\n]+)') or '' end
-            assert(root:match('^/dev/'..boot..'p%d+$'),'启动盘与根分区不一致')
             assert(call('/usr/libexec/r76s/r76s-service-manager reconcile'),'服务状态冲突，已停止升级')
             preserve_started=true
             persist({phase='preserving',version=m.version,size=m.size})
@@ -262,8 +261,8 @@ end
 
 ok,err=pcall(transaction_body)
 if not ok then
-    if lock_acquired then
-        if preserve_started and not flash_launched then clear_pending_target() end
+    if lock_acquired and can_record_failure and not flash_launched then
+        if preserve_started then clear_pending_target() end
         persist({phase='failed',operation=phase,message=tostring(err)})
     end
 end

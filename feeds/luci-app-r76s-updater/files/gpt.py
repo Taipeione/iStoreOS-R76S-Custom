@@ -135,7 +135,82 @@ def overlay_offset(head):
     return (used+65535)//65536*65536
 
 
-def live():
+# Exact ptgen -p 64m -p 512m -l 32768 geometry, in 512-byte sectors.
+MBR_V2 = ((128, 0x83, 65536, 131072), (0, 0x83, 262144, 1048576))
+IMAGE_SIZE = (MBR_V2[1][2]+MBR_V2[1][3])*512
+
+
+def mbr_v2(sector):
+    check(len(sector)==512 and sector[-2:]==b"\x55\xaa", "MBR signature")
+    parts = tuple(struct.unpack_from("<B3xB3xII",sector,446+16*i) for i in range(2))
+    check(parts==MBR_V2 and sector[478:510]==bytes(32), "V2 partition table")
+    signature = struct.unpack_from("<I", sector, 440)[0]
+    check(signature!=0, "empty disk signature")
+    return f"{signature:08x}-02"
+
+
+def check_ota_image(file):
+    # fwtool appends metadata after the gzip member. Bound output, verify
+    # the member CRC and size, and retain only the three necessary headers.
+    wanted = {0:512, 512:8, MBR_V2[0][2]*512+1080:2, MBR_V2[1][2]*512:96}
+    headers = {pos:bytearray() for pos in wanted}
+    member = zlib.decompressobj(16+zlib.MAX_WBITS)
+    offset = 0
+    while not member.eof:
+        chunk = member.unconsumed_tail or file.read(65536)
+        check(chunk, "truncated OTA image")
+        data = member.decompress(chunk, 1<<20)
+        end = offset+len(data)
+        check(end<=IMAGE_SIZE, "oversized OTA image")
+        for pos,size in wanted.items():
+            if pos<end and pos+size>offset:
+                headers[pos].extend(data[max(0,pos-offset):pos+size-offset])
+        offset=end
+    check(offset==IMAGE_SIZE, "image length")
+    # Do not accept a second gzip member, even when the boundary falls
+    # exactly on a read. fwtool -i still verifies its own metadata checksum.
+    trailer = member.unused_data+file.read(131073)
+    check(16<=len(trailer)<=131072, "fwtool trailer length")
+    types = []
+    while trailer:
+        check(len(trailer)>=16 and trailer[-16:-12]==b"FWx0", "fwtool frame")
+        length = int.from_bytes(trailer[-4:],"big")
+        check(16<length<=len(trailer) and len(types)<2, "fwtool length")
+        types.append(trailer[-8])
+        trailer = trailer[:-length]
+    check(types in ([1],[0,1]), "fwtool metadata required")
+    mbr_v2(headers[0])
+    check(headers[512]!=b"EFI PART", "unexpected GPT")
+    check(headers[MBR_V2[0][2]*512+1080]==b"\x53\xef", "boot filesystem")
+    overlay_offset(headers[MBR_V2[1][2]*512])
+
+
+def check_boot_identity(disk, partuuid, cmdline, resolved):
+    roots = [x for x in cmdline.lower().split() if x.startswith("root=")]
+    check(roots==["root=partuuid="+partuuid], "root PARTUUID")
+    check(resolved.splitlines()==[disk,disk+"p1",disk+"p2"], "OpenWrt boot device mismatch")
+
+
+def check_ota_disk(disk, device, cmdline, resolved):
+    signature = mbr_v2(device.read(512))
+    check(int((disk/"size").read_text())>=IMAGE_SIZE//512, "short eMMC")
+    for i,(_,_,start,size) in enumerate(MBR_V2,1):
+        part = disk.parent/(disk.name+"p"+str(i))
+        check((int((part/"start").read_text()),int((part/"size").read_text()))==(start,size),
+              "partition mapping mismatch")
+    check_boot_identity(disk.name,signature,cmdline,resolved)
+
+
+def openwrt_devices():
+    # Ask the exact read-only resolver also used by Rockchip platform_do_upgrade.
+    resolver = """. /lib/functions.sh && . /lib/upgrade/common.sh &&
+        export_bootdevice && export_partdevice diskdev 0 &&
+        export_partdevice bootpart 1 && export_partdevice rootpart 2 &&
+        printf '%s\\n' "$diskdev" "$bootpart" "$rootpart" """
+    return subprocess.check_output(["/bin/sh","-c",resolver],text=True,timeout=15)
+
+
+def live(ota=False):
     compat = Path("/proc/device-tree/compatible").read_bytes().split(b"\0")
     check(BOARD.encode() in compat and b"rockchip,rk3576" in compat,"board")
     disks = [p for p in Path("/sys/class/block").glob("mmcblk[0-9]") if (p/"device/type").read_text().strip()=="MMC"]
@@ -148,6 +223,11 @@ def live():
     dev = (disk.parent/(disk.name+"p"+part)/"dev").read_text().strip()
     check(any(l.split()[2]==dev and l.split()[4] in ("/rom","/") and " - squashfs " in l
               for l in Path("/proc/self/mountinfo").read_text().splitlines()),"root mount")
+    if ota:
+        check(kind=="MBR","GPT requires dedicated OTA")
+        check(Path("/usr/share/r76s/openwrt-v2").read_text().strip()=="taipeione.r76s.openwrt.v2", "wrong project")
+        with open("/dev/"+disk.name,"rb") as device:
+            check_ota_disk(disk,device,Path("/proc/cmdline").read_text(),openwrt_devices())
     if ids:
         check("root=partuuid="+ids[7] in Path("/proc/cmdline").read_text().lower().split(),"root PARTUUID")
     return kind
@@ -155,10 +235,12 @@ def live():
 
 if __name__=="__main__":
     try:
-        kind = live()
-        if sys.argv[1]=="legacy":
-            check(kind=="MBR","GPT requires dedicated OTA")
+        if sys.argv[1:]==["ota"]:
+            with open("/tmp/firmware.img","rb") as file:
+                check_ota_image(file)
+            live(ota=True)
         else:
+            kind = live()
             check(kind=="GPT","GPT required")
             check(sys.argv[3] in ("keep","clean"),"mode")
             info = verify(sys.argv[2],"/usr/share/r76s/ota-public.pem")

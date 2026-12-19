@@ -117,34 +117,23 @@ local function latest_info()
 end
 
 local function boot_info()
-    local data = readfile("/tmp/.bootdisk")
-    local dev = data:match("DEVNAME=([^\r\n]+)") or ""
-    local romdev = ""
-
-    for line in readfile("/proc/mounts"):gmatch("[^\r\n]+") do
-        local src, mnt = line:match("^(%S+)%s+(%S+)")
-        if mnt == "/rom" then
-            romdev = src or ""
-            break
+    -- /dev/root is often an alias. Resolve the mounted SquashFS by major:minor.
+    local unknown = {device="",path="未知",medium="未知",rom="未知",safe=false}
+    local result
+    for line in readfile("/proc/self/mountinfo"):gmatch("[^\r\n]+") do
+        local id, mnt = line:match("^%d+ %d+ (%d+:%d+) %S+ (%S+) ")
+        if id and (mnt=="/rom" or mnt=="/") and line:find(" - squashfs ",1,true) then
+            if result then return unknown end
+            local event = readfile("/sys/dev/block/"..id.."/uevent")
+            local dev, part = ("\n"..event.."\n"):match("\nDEVNAME=(mmcblk%d+)p(%d+)\n")
+            if not dev then return unknown end
+            local kind = trim(readfile("/sys/class/block/"..dev.."/device/type"))
+            local medium = kind=="MMC" and "eMMC" or (kind=="SD" and "TF" or "未知")
+            result={device=dev,path="/dev/"..dev,medium=medium,rom="/dev/"..dev.."p"..part,
+                    safe=kind=="MMC" and part=="2"}
         end
     end
-
-    local medium = "未知"
-    if dev == "mmcblk0" then
-        medium = "TF"
-    elseif dev == "mmcblk2" then
-        medium = "eMMC"
-    end
-
-    local safe = (dev == "mmcblk0" or dev == "mmcblk2") and romdev:find("/dev/" .. dev, 1, true) == 1
-
-    return {
-        device = dev,
-        path = dev ~= "" and ("/dev/" .. dev) or "未知",
-        medium = medium,
-        rom = romdev ~= "" and romdev or "未知",
-        safe = safe and true or false
-    }
+    return result or unknown
 end
 
 local function parse_verify_state()
@@ -264,7 +253,9 @@ local function build_status()
     elseif download.state == "done" and verify.sysupgrade ~= "pass" then
         status_text = "下载完成，正在等待安全校验"
     elseif verify.sha256 == "pass" and verify.ota_signature == "pass" and verify.sysupgrade == "pass" then
-        if update_available then
+        if not boot.safe then
+            status_text = "当前启动介质不支持在线安装"
+        elseif update_available then
             status_text = "固件已通过安全校验，可以安装"
         elseif is_latest then
             status_text = "已是最新版 · 镜像校验通过"
@@ -344,7 +335,7 @@ local function verify_image()
 
     local signature_rc, signature_out = run_with_rc("/usr/libexec/r76s/r76s-ota verify 2>&1")
     if signature_rc ~= 0 then
-        result.message = "OTA 签名校验失败：" .. (signature_out ~= "" and signature_out or ("RC=" .. signature_rc))
+        result.message = "OTA 签名、版本或启动盘预检未通过：" .. (signature_out ~= "" and signature_out or ("RC=" .. signature_rc))
         save_verify_state(result)
         return result
     end
@@ -480,7 +471,7 @@ function api_install()
         end
 
         if not boot.safe then
-            return {ok=false, message="当前启动盘识别异常，已阻止升级。"}
+            return {ok=false, message="仅支持已核验的 eMMC 第 2 分区 SquashFS 系统，当前已阻止升级。"}
         end
 
         local verified = verify_image()

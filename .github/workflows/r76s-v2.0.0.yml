@@ -152,9 +152,11 @@ jobs:
         run: |
           set -Eeuo pipefail
           lua5.1 scripts/test_r76s_telemetry.lua
+          lua5.1 scripts/test_r76s_boot_media.lua
+          lua5.1 scripts/test_r76s_ota_interlock.lua
           node --check feeds/luci-app-r76s-status/files/htdocs/luci-static/resources/r76s/home.js
           node scripts/test_r76s_home.js
-          python3 -m unittest scripts.test_r76s_kernel scripts.test_r76s_migration
+          python3 -m unittest scripts.test_r76s_kernel scripts.test_r76s_migration scripts.test_r76s_ota_layout
           python3 -c 'from scripts.test_r76s_kernel import KernelTests; KernelTests().roundtrip("ext4")'
           python3 build/v2/preflight.py --repo . | tee -a "$RUNNER_TEMP/source-validation/source-validation.md"
           python3 - <<'PY'
