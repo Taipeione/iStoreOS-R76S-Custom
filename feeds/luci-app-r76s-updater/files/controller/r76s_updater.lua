@@ -507,81 +507,70 @@ function api_install()
 end
 
 function api_backup()
-    local backup = "/tmp/r76s-r76s-config-backup.tar.gz"
-    fs.remove(backup)
-    local rc, out = run_with_rc("/sbin/sysupgrade -b " .. backup .. " 2>&1")
-    if rc ~= 0 or not fs.access(backup) then
-        json_reply({ok=false, message="配置备份生成失败，请查看系统日志。" .. (out ~= "" and (" " .. out) or "")})
+    local ctx=require("luci.dispatcher").context
+    if ctx.authuser~="root" or not ctx.authtoken or http.formvalue("token")~=ctx.authtoken then
+        http.status(403,"Forbidden")
         return
     end
+    local dir=trim(sys.exec("umask 077; mktemp -d /tmp/r76s-backup.XXXXXXXX"))
+    if not dir:match("^/tmp/r76s%-backup%.%w+$") then http.status(503,"Storage unavailable"); return end
+    local backup=dir.."/backup.tar.gz"
+    local ok,data=pcall(function()
+        local rc=run_with_rc("umask 077; /sbin/sysupgrade -b "..backup.." && tar -tzf "..backup.." >/dev/null")
+        assert(rc==0)
+        local content=fs.readfile(backup)
+        assert(content and #content>0)
+        return content
+    end)
+    fs.unlink(backup)
+    fs.rmdir(dir)
+    if not ok then
+        json_reply({ok=false, message="配置备份生成失败，请查看系统日志。"})
+        return
+    end
+    http.header("Cache-Control", "private, no-store")
     http.prepare_content("application/gzip")
     http.header("Content-Disposition", 'attachment; filename="R76S-config-backup.tar.gz"')
-    http.write(fs.readfile(backup) or "")
+    http.write(data)
 end
 
 function api_restore()
-    local archive = "/tmp/r76s-config-restore.tar.gz"
-    local current = "/tmp/r76s-pre-restore-backup.tar.gz"
-    local upload = nil
-    local upload_error = nil
-    fs.remove(archive)
-
-    http.setfilehandler(function(meta, chunk, eof)
-        if not meta or meta.name ~= "backup" then return end
-        if meta.file and not upload then
-            upload = io.open(archive, "w")
-        end
-        if upload and chunk and #chunk > 0 then
-            if not upload:write(chunk) then upload_error = "无法写入上传文件。" end
-        end
-        if eof and upload then upload:close(); upload = nil end
+    local ctx=require("luci.dispatcher").context
+    if ctx.authuser~="root" or not ctx.authtoken then
+        http.status(403,"Forbidden")
+        return
+    end
+    local dir=trim(sys.exec("umask 077; mktemp -d /tmp/r76s-migrate.XXXXXXXX"))
+    if not dir:match("^/tmp/r76s%-migrate%.%w+$") then http.status(503,"Storage unavailable"); return end
+    local archive=dir.."/backup.tar.gz"
+    local file=io.open(archive,"wb")
+    local size,bad,done=0,false,false
+    local ok,message=pcall(function()
+        assert(file)
+        http.setfilehandler(function(meta,chunk,eof)
+            if done or not meta or meta.name~="backup" then bad=true end
+            size=size+#(chunk or "")
+            if size>16777216 then bad=true end
+            if not bad and chunk and not file:write(chunk) then bad=true end
+            if eof then done=true end
+        end)
+        local mode=http.formvalue("mode")
+        assert(http.formvalue("token")==ctx.authtoken and (mode=="apply" or mode=="preview"))
+        assert(file:close())
+        file=nil
+        assert(not bad and done and size>0)
+        if mode=="apply" then assert(http.formvalue("confirm")=="1") end
+        local rc,out=run_with_rc("/usr/libexec/r76s/r76s-config-restore-selective "..mode.." "..archive.." 2>&1")
+        assert(rc==0)
+        if mode=="preview" then return "预检清单，未写入设备配置。\n"..out end
+        return "配置已迁移。原配置保护备份在 /tmp/r76s-pre-restore-backup.tar.gz，重启前请妥善保存。"
     end)
-    http.formvalue("token")
-    if upload then upload:close(); upload = nil end
-    if upload_error or not fs.access(archive) then
-        json_reply({ok=false, message=upload_error or "未收到配置备份文件。"})
-        return
-    end
-
-    local listing = sys.exec("tar -tzf " .. archive .. " 2>/dev/null") or ""
-    local details = sys.exec("tar -tvzf " .. archive .. " 2>/dev/null") or ""
-    -- Only accept the /etc tree emitted by sysupgrade -b.  Reject traversal,
-    -- absolute paths, and links so a crafted archive cannot write elsewhere.
-    if listing == "" or details == "" or listing:find("..", 1, true) or listing:sub(1, 1) == "/" or
-       details:find(" -> ", 1, true) or details:find("\nl", 1, true) or details:sub(1, 1) == "l" or
-       details:find("\nh", 1, true) or details:sub(1, 1) == "h" then
-        fs.remove(archive)
-        json_reply({ok=false, message="备份文件无效或包含不安全路径，已拒绝恢复。"})
-        return
-    end
-    local invalid = false
-    for path in listing:gmatch("[^\r\n]+") do
-        if path:sub(1, 4) ~= "etc/" then invalid = true; break end
-    end
-    if invalid then
-        fs.remove(archive)
-        json_reply({ok=false, message="只允许恢复同设备生成的 /etc 配置备份。"})
-        return
-    end
-
-    fs.remove(current)
-    local backup_rc = run_with_rc("/sbin/sysupgrade -b " .. current .. " 2>&1")
-    if backup_rc ~= 0 or not fs.access(current) then
-        fs.remove(archive)
-        json_reply({ok=false, message="恢复前保护性备份失败，未修改当前配置。"})
-        return
-    end
-    -- Do not restore an old /etc wholesale: V1.4.6 carries OPKG state,
-    -- kmod/module paths, init scripts and credentials that are not valid on
-    -- OpenWrt 25.12/APK. The R76S core allowlist restores reviewed UCI and
-    -- application data only, then regenerates derived state.
-    local restore_rc, restore_out = run_with_rc("/usr/libexec/r76s/r76s-config-restore-selective " .. archive .. " 2>&1")
-    fs.remove(archive)
-    if restore_rc ~= 0 then
-        json_reply({ok=false, message="恢复失败，当前配置保护备份保留在 " .. current .. "。" .. (restore_out ~= "" and (" " .. restore_out) or "")})
-        return
-    end
-    json_reply({ok=true, message="配置已恢复；建议重启设备使网络、DNS 和服务状态完全生效。"})
+    if file then file:close() end
+    fs.unlink(archive)
+    fs.rmdir(dir)
+    http.header("Cache-Control", "private, no-store")
+    http.prepare_content("text/plain; charset=utf-8")
+    http.write(ok and message or "已阻止迁移或恢复失败。请检查授权、备份内容和设备日志。")
 end
 
 function api_gpt()
@@ -618,6 +607,7 @@ function api_gpt()
     if file then file:close() end
     fs.unlink(path)
     fs.rmdir(dir)
+    http.header("Cache-Control", "private, no-store")
     http.prepare_content("text/plain; charset=utf-8")
     http.write(ok and message or "预检失败，未写入。请检查授权、存储布局、空间和签名。")
 end

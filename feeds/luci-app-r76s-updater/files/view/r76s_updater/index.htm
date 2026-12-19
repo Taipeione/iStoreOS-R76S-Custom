@@ -367,7 +367,7 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
       </details></div>
 
       <h3 class="r76s-section-heading">配置备份</h3>
-      <p>备份包含网络、PPPoE、PassWall、PassWall2、SmartDNS、AdGuard Home、WireGuard、防火墙、DHCP/DNS 以及分流规则。备份文件可能包含设备配置，请妥善保存。</p>
+      <p>备份范围以本机 sysupgrade 清单为准。文件可能含拨号口令、密钥和订阅，请加密保存在设备以外。Docker 数据卷需要另行备份。</p>
       <form method="post" action="<%=api_base%>/backup">
         <input type="hidden" name="token" value="<%=luci.dispatcher.context.authtoken%>" />
         <input class="cbi-button cbi-button-apply" type="submit" value="生成并下载备份" />
@@ -378,12 +378,15 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
         <input type="hidden" name="token" value="<%=luci.dispatcher.context.authtoken%>" />
         <label for="r76s-restore-file">配置备份文件（.tar.gz）</label>
         <input id="r76s-restore-file" type="file" name="backup" accept=".gz,.tgz,application/gzip" required />
-        <input class="cbi-button cbi-button-apply" type="submit" value="恢复配置" />
+        <button type="submit" name="mode" value="preview" class="cbi-button">仅预检迁移清单</button>
+        <p>仅使用自己设备的可信备份，最大 16 MiB。恢复网络配置可能改变管理地址。不会导入旧软件包数据库、SSH 密钥或系统口令。</p>
+        <label><input type="checkbox" name="confirm" value="1" /> 我已核对预检清单并保留原始备份</label>
+        <button type="submit" name="mode" value="apply" class="cbi-button cbi-button-apply">备份当前配置并迁移</button>
       </form>
       <ul class="r76s-notice">
         <li>只建议恢复同一台 R76S、同一系列固件生成的备份；恢复前会先生成保护性备份，恢复后可能需要重启。</li>
         <li>固件升级用于升级 R76S 系统版本，推荐使用命名为 R76S-Vx.x.x 的 squashfs 镜像。</li>
-        <li>默认保留配置，不会清空 PPPoE、PassWall、DNS 或分流规则，除非用户明确选择不保留配置。</li>
+        <li>V1.4.6 跨系统迁移尚未完成实机验证，请勿直接跨版本刷写。迁移仅导入预检列出的受支持文件。</li>
         <li>升级前会检查设备型号、镜像完整性、SHA256、sysupgrade -T、/tmp 可用空间、配置保留选项和是否已生成备份。</li>
       </ul>
 

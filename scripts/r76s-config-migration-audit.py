@@ -29,9 +29,12 @@ def main() -> int:
     text = restore.read_text(encoding="utf-8") if restore.is_file() else ""
     migrate_text = migrate.read_text(encoding="utf-8") if migrate.is_file() else ""
     controller_text = controller.read_text(encoding="utf-8") if controller.is_file() else ""
-    check("archive is constrained to etc tree", "etc/*" in text and "outside etc/" in text)
-    check("archive traversal is rejected", "unsafe archive path" in text and "../" in text)
+    check("archive is constrained to etc tree", 'name.startswith("etc/")' in text and "outside etc/" in text)
+    check("archive traversal is rejected", "unsafe archive path" in text and '("", ".", "..")' in text)
     check("archive links are rejected", "archive links are not accepted" in text)
+    check("regular files only", "not member.isreg()" in text and ".extractall(" not in text)
+    check("authenticated preview and consent", 'ctx.authuser~="root"' in controller_text and 'http.formvalue("confirm")=="1"' in controller_text and 'mode=="preview"' in controller_text)
+    check("backup before changes", '"/sbin/sysupgrade","-b"' in text and "r76s-pre-restore-backup" in text)
     check("old opkg database is not copied", "etc/opkg" not in text and "/usr/lib/opkg" not in text)
     check("old kmod/module trees are not copied", "etc/modules" not in text and "/lib/modules" not in text)
     check("password files are not copied", "etc/shadow" not in text and "etc/passwd" not in text and "etc/dropbear/" not in text)

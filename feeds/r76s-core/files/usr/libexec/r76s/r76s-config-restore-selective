@@ -1,62 +1,164 @@
-#!/bin/sh
-# Restore only reviewed UCI/application configuration from a V1.4.6 backup.
-# Never restore the old package database, kmods, init scripts, credentials or
-# bootloader state. The caller must create a protection backup before invoking.
-set -eu
+#!/usr/bin/python3
+"""V1.4.6 -> V2 local allowlist migration. Preview by default. Never extract a tar tree."""
+from contextlib import contextmanager
+import gzip
+import io
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
 
-ARCHIVE="${1:-}"
-[ -n "$ARCHIVE" ] && [ -f "$ARCHIVE" ] || { echo 'missing configuration archive' >&2; exit 2; }
+MIB = 1024 * 1024
+CONFIG = frozenset(("network dhcp firewall system passwall passwall2 smartdns adguardhome "
+                    "ddns dockerd docker wireguard r76s r76s_reboot r76s_ip_policy chinadns-ng mosdns").split())
+APP = frozenset(("etc/adguardhome.yaml", "etc/adguardhome/adguardhome.yaml", "etc/AdGuardHome.yaml"))
+RULE_DIRS = ("etc/passwall/", "etc/passwall2/", "etc/smartdns/", "etc/mosdns/")
 
-STAGE="$(mktemp -d /tmp/r76s-selective-restore.XXXXXX)"
-cleanup() { rm -rf "$STAGE"; }
-trap cleanup EXIT INT TERM
 
-LIST="$(tar -tzf "$ARCHIVE" 2>/dev/null)" || { echo 'invalid gzip tar archive' >&2; exit 1; }
-[ -n "$LIST" ] || { echo 'empty configuration archive' >&2; exit 1; }
+def allowed(name):
+    if name.startswith("etc/config/"):
+        return name[len("etc/config/"):] in CONFIG
+    return name in APP or (name.startswith(RULE_DIRS) and
+                           Path(name).suffix.lower() in {".list",".txt",".yaml",".json",".conf",".rules"})
 
-# Reject traversal, absolute names, links and anything outside the sysupgrade
-# /etc tree before extraction. The allowlist below is the second, narrower gate.
-printf '%s\n' "$LIST" | while IFS= read -r path; do
-    case "$path" in
-        etc/*) ;;
-        *) echo "archive entry outside etc/: $path" >&2; exit 1 ;;
-    esac
-    case "$path" in
-        /*|*../*|../*|*'/..'|*'/.'|*'//'*) echo "unsafe archive path: $path" >&2; exit 1 ;;
-    esac
-done
-DETAILS="$(tar -tvzf "$ARCHIVE" 2>/dev/null)" || { echo 'cannot inspect archive entries' >&2; exit 1; }
-if printf '%s\n' "$DETAILS" | awk '$1 ~ /^[lh]/ { found=1 } END { exit found ? 0 : 1 }'; then
-    echo 'archive links are not accepted' >&2
-    exit 1
-fi
 
-tar -xzf "$ARCHIVE" -C "$STAGE" --no-same-owner
+def inspect(archive):
+    if not stat.S_ISREG(archive.lstat().st_mode) or archive.stat().st_size > 16*MIB:
+        raise ValueError("archive size")
+    with gzip.open(archive, "rb") as f:
+        data = f.read(32*MIB+1)
+    if not data or len(data)>32*MIB:
+        raise ValueError("uncompressed size")
+    seen, result = set(), {}
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as tar:
+        for member in tar:
+            name=member.name
+            if name=="etc" and member.isdir():
+                continue
+            if not name.startswith("etc/"):
+                raise ValueError("archive entry outside etc/")
+            if (any(c in ("", ".", "..") for c in name.split("/")) or
+                    any(ord(c)<32 for c in name) or "\\" in name or
+                    len(name)>512 or len(seen)>=4096 or name in seen):
+                raise ValueError("unsafe archive path")
+            seen.add(name)
+            if member.isdir():
+                continue
+            if member.issym() or member.islnk():
+                raise ValueError("archive links are not accepted")
+            if not member.isreg() or member.issparse() or not 0 <= member.size <= 8*MIB:
+                raise ValueError("invalid entry")
+            if not allowed(name):
+                continue
+            content=tar.extractfile(member).read()
+            if len(content)!=member.size or b"\0" in content:
+                raise ValueError("invalid configuration")
+            result[name]=content
+    if not result:
+        raise ValueError("no supported settings")
+    return result
 
-allowed() {
-    case "$1" in
-        etc/config/network|etc/config/dhcp|etc/config/firewall|etc/config/system|\
-        etc/config/dropbear|etc/config/uhttpd|etc/config/passwall|etc/config/passwall2|\
-        etc/config/smartdns|etc/config/adguardhome|etc/config/ddns|etc/config/dockerd|\
-        etc/config/docker|etc/config/wireguard|etc/config/r76s|etc/config/r76s_ip_policy|\
-        etc/config/ucitrack/*|etc/smartdns/*|etc/passwall/*|etc/passwall2/*|\
-        etc/adguardhome.yaml|etc/adguardhome/adguardhome.yaml|etc/AdGuardHome.yaml)
-            return 0 ;;
-        *) return 1 ;;
-    esac
-}
 
-for path in $LIST; do
-    [ -f "$STAGE/$path" ] || continue
-    allowed "$path" || continue
-    mkdir -p "/${path%/*}"
-    cp -a "$STAGE/$path" "/$path"
-done
+def target(root,name):
+    p=root/name
+    if not allowed(name) or any(x.is_symlink() for x in (p,*p.parents)):
+        raise ValueError("unsafe target")
+    if p.exists() and not p.is_file():
+        raise ValueError("unexpected target type")
+    return p
 
-# Rebuild generated/derived state using the new image's binaries and package
-# manager. This is deliberately not an opkg database or old-kmod restore.
-if [ -x /usr/libexec/r76s/r76s-config-migrate ]; then
-    /usr/libexec/r76s/r76s-config-migrate
-fi
-sync
-echo 'R76S_SELECTIVE_CONFIG_RESTORE=PASS'
+
+def replace(p,data,mode=0o600):
+    p.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=p.parent,delete=False) as tmp:
+        try:
+            tmp.write(data)
+            tmp.flush()
+            os.fchmod(tmp.fileno(),mode)
+            os.fsync(tmp.fileno())
+            os.replace(tmp.name,p)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+
+
+def apply(root,settings,rebuild):
+    # Keep the previous bytes, including files that rule regeneration can touch.
+    paths={name:target(root,name) for name in set(settings)|{"etc/config/"+key for key in CONFIG}}
+    original={p:(p.read_bytes(),stat.S_IMODE(p.stat().st_mode)) if p.exists() else None
+              for p in paths.values()}
+    try:
+        for name,data in settings.items():
+            replace(paths[name],data)
+        rebuild()
+    except Exception:
+        for p,saved in original.items():
+            if saved is None:
+                p.unlink(missing_ok=True)
+            elif not p.exists() or saved[0]!=p.read_bytes() or saved[1]!=stat.S_IMODE(p.stat().st_mode):
+                replace(p,*saved)
+        raise
+
+
+@contextmanager
+def exclusive():
+    # Fail closed on interruption. /var/run is volatile on the target.
+    marker=Path("/var/run/r76s-migration")
+    marker.mkdir(mode=0o700)
+    try:
+        yield
+    finally:
+        marker.rmdir()
+
+
+def main(args):
+    if len(args)!=2 or args[0] not in ("preview","apply"):
+        raise ValueError("expected preview or apply and an archive")
+    settings=inspect(Path(args[1]))
+    if args[0]=="preview":
+        print("R76S_MIGRATION_PREVIEW",len(settings))
+        for name in sorted(settings):
+            print(name)
+        return
+    if Path("/tmp/sysinfo/board_name").read_text().strip()!="friendlyarm,nanopi-r76s":
+        raise ValueError("board")
+    if not Path("/sbin/apk").is_file() and not Path("/usr/bin/apk").is_file():
+        raise ValueError("APK required")
+    if Path("/usr/share/r76s/openwrt-v2").read_text().strip()!="taipeione.r76s.openwrt.v2":
+        raise ValueError("project")
+    with exclusive():
+        if Path("/tmp/r76s-ota/state.json").is_file():
+            import json
+            if json.loads(Path("/tmp/r76s-ota/state.json").read_text()).get("phase") in ("launching","flashing"):
+                raise ValueError("flashing")
+        if any(Path(p).exists() for p in ("/tmp/r76s-ota/lock","/tmp/sysupgrade","/var/run/r76s-reboot-pending")):
+            raise ValueError("busy")
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+            for name,content in settings.items():
+                if name.startswith("etc/config/"):
+                    (Path(tmp)/Path(name).name).write_bytes(content)
+                    subprocess.run(["uci","-c",tmp,"-q","export",Path(name).name],check=True,
+                                   stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        # Keep one validated protection backup in RAM. Never print any settings.
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+            backup=Path(tmp)/"before.tar.gz"
+            subprocess.run(["/sbin/sysupgrade","-b",backup],check=True,stdout=subprocess.DEVNULL)
+            backup.chmod(0o600)
+            with gzip.open(backup,"rb") as f:
+                if not f.read(1):
+                    raise ValueError("empty backup")
+            subprocess.run(["tar","-tzf",backup],check=True,stdout=subprocess.DEVNULL)
+            os.replace(backup,"/tmp/r76s-pre-restore-backup.tar.gz")
+        apply(Path("/"),settings,lambda:subprocess.run(["/usr/libexec/r76s/r76s-config-migrate"],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL))
+        os.sync()
+        print("R76S_SELECTIVE_CONFIG_RESTORE=PASS")
+
+
+if __name__=="__main__":
+    try:
+        main(sys.argv[1:])
+    except Exception as exc:
+        print("R76S_MIGRATION_BLOCKED",type(exc).__name__,file=sys.stderr)
+        sys.exit(1)

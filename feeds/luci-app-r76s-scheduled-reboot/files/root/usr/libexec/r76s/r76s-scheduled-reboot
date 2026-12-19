@@ -115,6 +115,8 @@ record() {
 }
 
 safe() {
+	[ ! -e /var/run/r76s-migration ] || return 1
+	if [ -f /tmp/r76s-ota/state.json ] && grep -Eq '"phase"[[:space:]]*:[[:space:]]*"(launching|flashing)"' /tmp/r76s-ota/state.json; then return 1; fi
 	[ ! -e /tmp/r76s-ota/lock ] && [ ! -e /tmp/sysupgrade ] && [ ! -e /var/lock/r76s-disk ] || return 1
 	for proc in sysupgrade partx resize2fs e2fsck mkfs.ext4 blockdev dd fdisk parted; do
 		if pidof "$proc" >/dev/null 2>&1; then return 1; fi
