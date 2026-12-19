@@ -26,6 +26,7 @@ function index()
     entry({"admin", "system", "r76s_updater", "api", "status"}, call("api_status")).leaf = true
     entry({"admin", "system", "r76s_updater", "api", "check"}, post("api_check")).leaf = true
     entry({"admin", "system", "r76s_updater", "api", "download"}, post("api_download")).leaf = true
+    entry({"admin", "system", "r76s_updater", "api", "upload"}, post("api_upload")).leaf = true
     entry({"admin", "system", "r76s_updater", "api", "verify"}, post("api_verify")).leaf = true
     entry({"admin", "system", "r76s_updater", "api", "install"}, post("api_install")).leaf = true
     entry({"admin", "system", "r76s_updater", "api", "channel"}, post("api_channel")).leaf = true
@@ -435,7 +436,7 @@ end
 function api_channel()
     local channel = http.formvalue("channel") or ""
     if channel ~= "stable" then
-        json_reply({ok=false, message="R76S-V1.4.6 只支持正式稳定 OTA 通道。", status=build_status()})
+        json_reply({ok=false, message="R76S-V2 只支持本项目独立的正式稳定 OTA 通道。", status=build_status()})
         return
     end
 
@@ -484,6 +485,78 @@ function api_download()
     })
 end
 
+-- The client supplies file contents only. Ignore every original filename.
+-- LuCI may replay already parsed multipart parts from its temporary handles.
+local function receive_bundle(dir,limit)
+    local parts = {
+        firmware={path=dir.."/image",limit=limit},
+        metadata={path=dir.."/ota.json",limit=65536},
+        signature={path=dir.."/ota.json.sig",limit=65536}
+    }
+    local result, message
+    local ok = pcall(function()
+        http.setfilehandler(function(meta,chunk,eof)
+            local part=assert(meta and parts[meta.name])
+            assert(not part.done)
+            chunk=chunk or ""
+            part.size=(part.size or 0)+#chunk
+            assert(part.size<=part.limit)
+            if not part.file then part.file=assert(io.open(part.path,"wb")) end
+            assert(part.file:write(chunk))
+            if eof then
+                assert(part.file:close())
+                part.file=nil
+                part.done=true
+            end
+        end)
+        http.formvalue("token")
+        for _,part in pairs(parts) do assert(part.done and part.size>0) end
+        local rc,out=run_with_rc("/usr/libexec/r76s/r76s-ota import "..dir.." 2>&1")
+        result=rc==0
+        message=result and "本地固件已通过预检。核对版本和 SHA256 后再确认安装。" or out
+    end)
+    for _,part in pairs(parts) do
+        if part.file then pcall(function() part.file:close() end) end
+        fs.unlink(part.path)
+    end
+    fs.rmdir(dir)
+    if not ok then return false,"请检查三份文件是否齐全、大小和临时空间是否符合要求。" end
+    return result,message
+end
+
+local function authorized()
+    local ctx=require("luci.dispatcher").context
+    if ctx.authuser=="root" and ctx.authtoken and ctx.authtoken~="" and
+       http.formvalue("token")==ctx.authtoken then return true end
+    http.status(403,"Forbidden")
+    return false
+end
+
+function api_upload()
+    if not authorized() then return end
+    http.header("Cache-Control", "private, no-store")
+    local status=build_status()
+    if not status.key_ready or not status.boot.safe or status.install.busy or
+       fs.access("/tmp/r76s-ota/lock") or fs.access(INSTALL_UI_LOCK) then
+        json_reply({ok=false,message="请确认已配置 V2 公钥、从兼容的 eMMC 启动且没有其他升级任务。"})
+        return
+    end
+    local free=tonumber(sys.exec("df -Pk /tmp | awk 'END {print $4}'")) or 0
+    local limit=math.min(1024*1024*1024-1,math.floor((free*1024-32*1024*1024)/2))
+    local length=tonumber(http.getenv("CONTENT_LENGTH"))
+    if limit<=0 or not length or length<=0 or length>limit+147456 then
+        json_reply({ok=false,message="上传大小不符合要求或临时空间不足。"})
+        return
+    end
+    local dir=trim(sys.exec("umask 077; mktemp -d /tmp/r76s-upload.XXXXXXXX"))
+    if not dir:match("^/tmp/r76s%-upload%.%w%w%w%w%w%w%w%w$") then
+        http.status(503,"Temporary storage unavailable")
+        return
+    end
+    local ok,message=receive_bundle(dir,limit)
+    json_reply({ok=ok,message=message,status=build_status()})
+end
+
 function api_verify()
     local result = verify_image()
     json_reply({ ok=result.ok, verify=result, status=build_status() })
@@ -492,6 +565,7 @@ end
 -- R76S_V14_OTA_BACKEND: all install checks are serialized by the signed backend.
 -- R76S_V12_OTA_HARDENING: preserve/flash sequencing is owned by r76s-ota.
 function api_install()
+    if not authorized() then return end
     if not acquire_ui_install_lock() then
         json_reply({ok=false, message="升级请求正在处理中，请勿重复点击；请稍候查看状态。", status=build_status()})
         return
@@ -509,6 +583,12 @@ function api_install()
             return {ok=false, message="仅支持已核验的 eMMC 第 2 分区 SquashFS 系统，当前已阻止升级。"}
         end
 
+        local digest,version=http.formvalue("sha256"),http.formvalue("version")
+        if type(digest)~="string" or #digest~=64 or not digest:match("^%x+$") or
+           type(version)~="string" or not version:match("^R76S%-V2%.%d+%.%d+$") or
+           digest~=latest.sha256 or version~=latest.revision then
+            return {ok=false,message="固件已变化，请重新检查并确认目标镜像。"}
+        end
         local verified = verify_image()
         if not verified.ok then
             return {ok=false, message=verified.message, status=build_status()}
@@ -516,7 +596,7 @@ function api_install()
 
         -- The signed backend repeats manifest, device, state-preservation and
         -- boot-disk checks before any flash operation.
-        local launch_rc, launch_out = run_with_rc("/usr/libexec/r76s/r76s-ota install 2>&1")
+        local launch_rc, launch_out = run_with_rc("/usr/libexec/r76s/r76s-ota install "..digest.." "..version.." 2>&1")
         return {
             ok = launch_rc == 0,
             message = launch_rc == 0 and

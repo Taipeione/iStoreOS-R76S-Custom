@@ -237,8 +237,13 @@ if __name__=="__main__":
     try:
         if sys.argv[1:]==["postboot"]:
             live(ota=True)
-        elif sys.argv[1:]==["ota"]:
-            with open("/tmp/firmware.img","rb") as file:
+        elif len(sys.argv) in (2,3) and sys.argv[1]=="ota":
+            image=Path(sys.argv[2] if len(sys.argv)==3 else "/tmp/firmware.img")
+            if image!=Path("/tmp/firmware.img"):
+                import re
+                check(re.fullmatch(r"/tmp/r76s-upload\.[A-Za-z0-9]{8}/image",str(image)) and
+                      image.resolve()==image and image.is_file(), "upload path")
+            with image.open("rb") as file:
                 check_ota_image(file)
             live(ota=True)
         else:

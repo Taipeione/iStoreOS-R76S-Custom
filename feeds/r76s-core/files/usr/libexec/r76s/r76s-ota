@@ -152,28 +152,66 @@ local function manifest(slot)
     return m
 end
 
+local function verify_candidate(m,candidate)
+    local free=tonumber(sys.exec("df -Pk /tmp | awk 'END {print $4}'")) or 0
+    assert(free*1024>m.size+16*1024*1024,'剩余空间不足，无法校验和备份')
+    local current=read('/etc/openwrt_release'):match("DISTRIB_REVISION='([^']+)'")
+    assert(revision(current or '') and revision(m.version)>revision(current),'当前版本相同或更新，已阻止重复升级')
+    local stat=fs.stat(candidate)
+    assert(stat and stat.size==m.size,'本地镜像大小不匹配')
+    assert(sys.exec('sha256sum '..q(candidate)..' 2>/dev/null'):match('^(%x+)')==m.sha256,'本地镜像 SHA256 不匹配')
+    assert(call('fwtool -q -i '..q(run..'/image.meta')..' '..q(candidate)),'固件 metadata 校验失败')
+    local meta=json.parse(read(run..'/image.meta'))
+    assert(type(meta)=='table' and type(meta.version)=='table','固件 metadata 格式无效')
+    assert(meta.version.revision==m.version and meta.version.target==m.target and meta.version.version==m.openwrt_version,'固件 metadata 与 OTA 不一致')
+    local supported=false
+    for _,d in ipairs(meta.supported_devices or {}) do if d=='friendlyarm,nanopi-r76s' then supported=true end end
+    assert(supported,'固件 metadata 设备不匹配')
+    assert(call('/usr/libexec/r76s/gpt.py ota '..q(candidate)),'eMMC、启动分区或镜像布局校验失败，禁止跨布局升级')
+    assert(call('/sbin/sysupgrade -T '..q(candidate)),'sysupgrade -T 校验失败')
+end
+
 -- Keep the active signed pair untouched until the new pair passes every gate.
 -- A single atomic rename publishes both the selected slot and its UI summary.
-local function refresh()
+local function refresh(dir)
     assert(fs.access('/usr/share/r76s/ota-public.pem'),'未配置独立 V2 验签公钥，已禁用在线更新')
-    refresh_started=true
+    refresh_started=not dir
     local previous=json.parse(read(index)) or {}
     local slot=previous.slot=='a' and 'b' or 'a'
     local path=run..'/ota-'..slot..'.json'
-    local channel=selected_channel()
-    fetch(channel_url(channel,'ota.json'),path)
-    fetch(channel_url(channel,'ota.json.sig'),path..'.sig')
+    if dir then
+        assert(dir:match('^/tmp/r76s%-upload%.%w%w%w%w%w%w%w%w$'),'上传目录无效')
+        for _,suffix in ipairs({'','.sig'}) do
+            local source=dir..'/ota.json'..suffix
+            local stat=fs.stat(source)
+            assert(stat and stat.size>0 and stat.size<=65536,'本地元数据大小无效')
+            assert(fs.rename(source,path..suffix))
+        end
+    else
+        local channel=selected_channel()
+        fetch(channel_url(channel,'ota.json'),path)
+        fetch(channel_url(channel,'ota.json.sig'),path..'.sig')
+    end
     local m=manifest(slot)
     local current=read('/etc/openwrt_release'):match("DISTRIB_REVISION='([^']+)'")
     assert(revision(current or '') and current:match('^R76S%-V2%.'),'不支持当前固件版本')
+    local candidate=dir and dir..'/image'
+    if candidate then verify_candidate(m,candidate) end
     local summary={slot=slot,checked=true,checked_at=os.time(),current=current,
+        source=dir and 'local' or 'online',
         key=m.openwrt_version..'-'..m.version,revision=m.version,image=m.image,
         size=m.size,sha256=m.sha256,kernel=m.kernel,changelog=m.changelog,
         published_at=m.published_at,newer=revision(m.version)>revision(current)}
     assert(fs.writefile(index..'.tmp',json.stringify(summary)))
+    if candidate then
+        fs.remove('/tmp/r76s-ota-verify.state')
+        fs.remove('/tmp/firmware.img.sha256sum')
+        assert(fs.rename(candidate,image),'无法暂存本地固件')
+        assert(fs.writefile('/tmp/firmware.img.sha256sum',m.sha256..'\n'))
+    end
     assert(fs.rename(index..'.tmp',index))
     fs.remove(run..'/refresh-error')
-    if previous.sha256~=m.sha256 and arg[1]~='auto-check' then
+    if (candidate or previous.sha256~=m.sha256) and arg[1]~='auto-check' then
         fs.remove('/tmp/r76s-ota-verify.state')
         fs.remove(image..'.part')
         fs.remove(progress)
@@ -260,6 +298,13 @@ local function transaction_body()
     elseif phase=='check' then
         local m=refresh()
         persist({phase='checked',channel='stable',release=m.version,version=m.version,size=m.size})
+    elseif phase=='import' then
+        local uci=require('uci').cursor()
+        assert(uci:get('r76s_ota_state','state','pending')~='1' and
+            uci:get('r76s_ota_state','state','standard_preserve')~='1' and
+            not fs.access('/tmp/r76s-ota-install-ui.lock'),'有升级尚未完成')
+        local m=refresh(assert(arg[2],'缺少本地固件'))
+        persist({phase='verified',source='local',version=m.version,size=m.size})
     elseif phase=='download' then
         local m=manifest()
         local current=read('/etc/openwrt_release'):match("DISTRIB_REVISION='([^']+)'")
@@ -282,20 +327,10 @@ local function transaction_body()
         persist({phase='downloaded',version=m.version,size=m.size})
     elseif phase=='verify' or phase=='install' then
         local m=manifest()
-        local current=read('/etc/openwrt_release'):match("DISTRIB_REVISION='([^']+)'")
-        assert(revision(current or '') and revision(m.version)>revision(current),'当前版本相同或更新，已阻止重复升级')
-        local stat=fs.stat(image)
-        assert(stat and stat.size==m.size,'本地镜像大小不匹配')
-        assert(sys.exec('sha256sum '..q(image)..' 2>/dev/null'):match('^(%x+)')==m.sha256,'本地镜像 SHA256 不匹配')
-        assert(call('fwtool -q -i '..q(run..'/image.meta')..' '..q(image)),'固件 metadata 校验失败')
-        local meta=json.parse(read(run..'/image.meta'))
-        assert(type(meta)=='table' and type(meta.version)=='table','固件 metadata 格式无效')
-        assert(meta.version.revision==m.version and meta.version.target==m.target and meta.version.version==m.openwrt_version,'固件 metadata 与 OTA 不一致')
-        local supported=false
-        for _,d in ipairs(meta.supported_devices or {}) do if d=='friendlyarm,nanopi-r76s' then supported=true end end
-        assert(supported,'固件 metadata 设备不匹配')
-        assert(call('/usr/libexec/r76s/gpt.py ota'),'eMMC、启动分区或镜像布局校验失败，禁止跨布局升级')
-        assert(call('/sbin/sysupgrade -T '..q(image)),'sysupgrade -T 校验失败')
+        if phase=='install' then
+            assert(arg[2]==m.sha256 and arg[3]==m.version,'目标镜像已变化，请重新校验并确认')
+        end
+        verify_candidate(m,image)
         persist({phase='verified',version=m.version,size=m.size})
         if phase=='install' then
             assert(call('/usr/libexec/r76s/r76s-service-manager reconcile'),'服务状态冲突，已停止升级')
@@ -318,7 +353,7 @@ local function transaction_body()
             persist({phase='flashing',version=m.version,size=m.size})
         end
     else
-        error('用法：status|channel stable|check|download|verify|install')
+        error('用法：status|channel stable|check|download|import DIR|verify|install SHA256 VERSION')
     end
 end
 

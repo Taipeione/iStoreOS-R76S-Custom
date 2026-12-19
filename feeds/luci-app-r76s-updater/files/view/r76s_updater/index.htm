@@ -244,7 +244,7 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
         </tr>
         <tr class="tr">
           <th scope="row" class="td">发布信息</th>
-          <td class="td" id="r76s-release"></td>
+          <td class="td" id="r76s-release" style="overflow-wrap:anywhere"></td>
         </tr>
         <tr class="tr">
           <th scope="row" class="td">更新日志</th>
@@ -286,6 +286,18 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
         </button>
       </div>
 
+      <details class="r76s-notice">
+        <summary>本地上传签名固件</summary>
+        <p>请选择同一次 V2 正式发布的三份文件。仅支持同布局的 eMMC 系统。上传完成后需要单独确认安装。</p>
+        <form id="r76s-upload" method="post" enctype="multipart/form-data" action="<%=api_base%>/upload">
+          <input type="hidden" name="token" value="<%=luci.util.pcdata(luci.dispatcher.context.authtoken)%>" />
+          <p><label>SquashFS 固件 <input type="file" name="firmware" accept=".img.gz,.gz" required /></label></p>
+          <p><label>发布清单 ota.json <input type="file" name="metadata" accept=".json" required /></label></p>
+          <p><label>数字签名 ota.json.sig <input type="file" name="signature" accept=".sig" required /></label></p>
+          <button class="cbi-button cbi-button-action" id="r76s-upload-btn" type="submit" disabled>上传并校验</button>
+          <span id="r76s-upload-status" role="status"></span>
+        </form>
+      </details>
       <h3 class="r76s-section-heading">下载进度与安装校验</h3>
       <table class="table r76s-table">
 
@@ -421,6 +433,8 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
   var monitoring = false;
   var expectedTarget = null;
   var latestVersion = null;
+  var latestDigest = null;
+  var uploading = false;
   var stages = {
     idle:'暂无升级记录', preserving:'正在保存服务状态', backing_up:'正在备份配置',
     backup_verified:'备份校验通过', prepared:'升级准备完成', launching:'正在启动系统升级',
@@ -565,6 +579,7 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
       return;
 
     latestVersion = s.latest && s.latest.revision;
+    latestDigest = s.latest && s.latest.sha256;
     var install = s.install || {phase:'idle'};
     showStage(install);
     if (install.busy && install.phase !== 'handoff_failed' && install.phase !== 'missing_record' &&
@@ -584,7 +599,7 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
 
     byId('r76s-latest').textContent =
       s.checked
-        ? s.latest.revision + ' · Linux ' + s.latest.kernel
+        ? s.latest.revision + ' · Linux ' + s.latest.kernel + (s.latest.source === 'local' ? ' · 本地上传' : '')
         : '尚未检查';
 
     byId('r76s-check').disabled = !s.key_ready;
@@ -596,7 +611,7 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
         ' 刷新失败' + (s.checked ? '，当前显示上次验签结果' : '');
     byId('r76s-release').textContent = s.checked ?
       new Date(s.latest.published_at).toLocaleString() + ' · ' +
-      (s.latest.size / 1048576).toFixed(2) + ' MiB' : '暂无';
+      (s.latest.size / 1048576).toFixed(2) + ' MiB · SHA256 ' + latestDigest : '暂无';
     byId('r76s-notes').textContent = s.checked ? s.latest.changelog : '暂无';
 
     byId('r76s-status').textContent =
@@ -702,7 +717,7 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
 
     if (s.can_install) {
       installBtn.textContent =
-        '在线升级并保留配置';
+        '安装固件并保留配置';
     }
     else if (!s.checked) {
       installBtn.textContent =
@@ -721,7 +736,9 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
         '暂不可安装';
     }
 
-    if (install.busy || monitoring) {
+    byId('r76s-upload-btn').disabled = !s.key_ready || !boot.safe || downloading ||
+      verifying || uploading || install.busy || monitoring;
+    if (install.busy || monitoring || uploading) {
       installBtn.disabled = downloadBtn.disabled = byId('r76s-check').disabled = true;
       return;
     }
@@ -917,16 +934,45 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
     );
   };
 
+  byId('r76s-upload').onsubmit = function(event) {
+    event.preventDefault();
+    if (uploading || byId('r76s-upload-btn').disabled) return;
+    var form = this, xhr = new XMLHttpRequest(), label = byId('r76s-upload-status');
+    uploading = true;
+    byId('r76s-upload-btn').disabled = byId('r76s-install').disabled =
+      byId('r76s-download').disabled = byId('r76s-check').disabled = true;
+    label.textContent = '正在上传…';
+    showMessage('');
+    xhr.open('POST', API + '/upload', true);
+    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+    xhr.upload.onprogress = function(e) {
+      if (e.lengthComputable && e.total)
+        label.textContent = e.loaded === e.total ? '正在验签并检查启动盘…' :
+          '已上传 ' + Math.floor(100 * e.loaded / e.total) + '%';
+    };
+    xhr.onloadend = function() {
+      uploading = false;
+      var data;
+      try { data = JSON.parse(xhr.responseText); } catch (e) {}
+      label.textContent = data && data.message || '上传未确认，请检查会话和剩余空间。';
+      if (data && data.ok) form.reset();
+      if (data && data.status) render(data.status);
+      else refreshStatus();
+    };
+    xhr.send(new FormData(form));
+  };
+
   byId('r76s-install').onclick = function() {
     if (this.disabled)
       return;
 
-    var boot =
-      byId('r76s-boot').textContent;
+    if (!latestVersion || !latestDigest) return;
+    var boot = byId('r76s-boot').textContent;
 
     if (
       !confirm(
-        '确认在线升级并保留现有配置？\n\n' +
+        '确认安装 ' + latestVersion + ' 并保留现有配置？\n' +
+        'SHA256 ' + latestDigest + '\n\n' +
         '当前启动盘：' + boot + '\n' +
         '升级方式：保留用户配置 + 增量补齐新版本内容\n\n' +
         '升级过程中请勿断电。'
@@ -945,6 +991,7 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
     );
 
     byId('r76s-check').disabled = byId('r76s-download').disabled = true;
+    byId('r76s-upload-btn').disabled = true;
     expectedTarget = latestVersion;
     watchInstall();
     request(
@@ -960,7 +1007,7 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
         if (!data || !data.ok) {
           monitoring = false;
           byId('r76s-install').textContent =
-            '在线升级并保留配置';
+            '安装固件并保留配置';
 
           refreshStatus();
 
@@ -980,7 +1027,10 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
         byId('r76s-install').textContent =
           '设备正在升级...';
         watchInstall();
-      }
+      },
+      'token=' + encodeURIComponent('<%=luci.dispatcher.context.authtoken%>') +
+      '&sha256=' + encodeURIComponent(latestDigest) +
+      '&version=' + encodeURIComponent(expectedTarget)
     );
   };
 

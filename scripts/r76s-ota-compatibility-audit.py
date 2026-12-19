@@ -60,6 +60,14 @@ def main() -> int:
     check("backup includes the committed restore transaction",
           "/etc/config/r76s_ota_state" in (root/"files/lib/upgrade/keep.d/r76s-ota").read_text()
           and "etc/config/r76s_ota_state 2>/dev/null')==snapshot" in text)
+    check("signed local staging shares the online image gates",
+          'post("api_upload")' in controller and "r76s-ota import " in controller and
+          "local m=refresh(assert(arg[2]" in text and
+          0 <= text.find("local m=manifest(slot)") < text.find("if candidate then verify_candidate(m,candidate)") <
+          text.find("fs.rename(candidate,image)") and "verify_candidate(m,image)" in text)
+    check("install confirmation binds version and digest under the OTA lock",
+          "arg[2]==m.sha256 and arg[3]==m.version" in text and
+          "digest~=latest.sha256 or version~=latest.revision" in controller)
     check("OTA image is restricted to R76S sysupgrade", "sysupgrade%.img%.gz" in text and "-TF-squashfs" not in text)
     check("V1.4.6 direct OTA is explicitly blocked", "V1.4.6" in compat_text and "direct" in compat_text and "not" in compat_text.lower())
     check("same-layout V2 OTA route is documented", "same verified eMMC partition layout" in compat_text)
