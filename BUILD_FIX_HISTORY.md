@@ -33,3 +33,14 @@
 - 下一轮首先编译内核和 GPIO 驱动，检查 .ko 的 vermagic 后再执行完整 make。后续审计要求 APK 清单和两种根文件系统均有该驱动。保留原目标和全部功能，未发布任何镜像。
 
 HARDWARE BOOT TESTED: NOT TESTED
+
+## R76S-V2.0.0 · 第 46 轮 · 2026-12-19
+
+[Run 50528918736](https://github.com/Taipeione/iStoreOS-R76S-Custom/actions/runs/50528918736) 基于 `1c8afd8b242ff93b745254afc7160930881f0081`。已下载全部作业日志并通过 ZIP 完整性检查。八个前置作业成功。主构建于 20:42:22 UTC 完成内核编译，20:43:03 UTC 通过 GPIO 模块的 Linux 7.3.9 vermagic 检查。
+
+- [主作业 155911599899](https://github.com/Taipeione/iStoreOS-R76S-Custom/actions/runs/50528918736/job/155911599899) 在 22:10:11 UTC 链接成功 libatm.so.1.0.0。22:10:14 UTC 首次致命错误来自 linux-atm 2.5.2 的 src/test/isp.c 第 19 行，Linux 7.3.9 已无 linux/atmsvc.h。并行 Rust 主机工具编译结束后，23:18:40 UTC make world 返回 2。未生成完整镜像。
+- 构建 PPP 和 PPPoE 时保留 libatm 开发头文件和目标库，按工具包选择决定是否进入独立 ATM 诊断工具的完整构建。V1.4.6 基线和当前配置均未选择这批工具。显式选择时仍走原构建，旧 SVC 接口在该路径上仍不兼容。未引入旧内核头文件。
+- 在 64900e75 原始 OpenWrt 树验证补丁，核对散列匹配的 linux-atm 2.5.2 源文件，使用 Make 测试两种选择。下一轮在完整编译前检查 libatm、pppd 和 pppoe.so 的 AArch64 ELF 标识，在双镜像审计中复查 PPPoE 插件。修正下载目录，让下载文件实际进入已配置的缓存路径。
+- 同轮后续开发已将 Docker Compose 纳入配置，干净镜像禁用 dockerd 自启动。启动保护默认只允许可执行、可写、可用空间至少 1 GiB 的独立 ext4 或已挂载 Btrfs 数据分区。升级保留 Docker 设置，容器数据目录不纳入系统配置包。容器卷须另行备份。相关固件行为待云编译及实机验证。
+
+HARDWARE BOOT TESTED: NOT TESTED

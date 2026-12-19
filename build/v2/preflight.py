@@ -66,6 +66,7 @@ def main() -> int:
             "CONFIG_PACKAGE_luci-app-quickstart=y",
             "CONFIG_PACKAGE_luci-app-r76s-updater=y",
             "CONFIG_PACKAGE_luci-theme-argon=y",
+            "CONFIG_PACKAGE_docker-compose=y",
             "CONFIG_PACKAGE_wget-ssl=y",
             "CONFIG_PACKAGE_nftables-json=y",
             "CONFIG_PACKAGE_luci-app-passwall2=y",

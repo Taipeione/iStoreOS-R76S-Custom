@@ -23,7 +23,7 @@ const links=[
  ['终端管理','Clients','status/overview'],['网络服务','Services','services/r76s_control'],
  ['智能分流','Routing','services/passwall'],['DNS 管理','DNS','services/r76s_ip_policy'],
  ['网络加速','Offloading','network/firewall'],['安全中心','Security','status/r76s_router_security'],
- ['应用商店','Packages','system/package-manager'],['Docker 管理','Docker','services/dockerman/overview'],
+ ['应用商店','Packages','system/package-manager'],['Docker 管理','Docker','services/r76s_docker'],
  ['存储管理','Storage','system/mounts'],['系统管理','System','system/system'],
  ['管理员密码','Administrator password','system/admin/password'],['固件升级','Firmware','system/r76s_updater/firmware'],['备份恢复','Backups','system/flash'],
  ['日志中心','Logs','status/logs/syslog'],['关于设备','Device','status/r76s'],

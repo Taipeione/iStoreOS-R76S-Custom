@@ -37,6 +37,28 @@ def stage_revision(ow):
     path.write_text(text.replace(old,old.replace('$(REVISION)','$(VERSION_CODE)'))+marker+tail)
 
 
+def stage_atm(ow):
+    # PPP shares a source recipe with PPPoA and needs libatm even when only
+    # PPPoE is installed. The standalone SVC test uses a removed kernel UAPI.
+    path = ow / "package/network/utils/linux-atm/Makefile"
+    change(path, "define Build/Compile\n", """R76S_ATM_TOOLS:=atm-tools atm-diagnostics atm-debug-tools br2684ctl $(addprefix atm-,$(ATM_DEBUG_TOOLS))
+PKG_CONFIG_DEPENDS += $(addprefix CONFIG_PACKAGE_,$(R76S_ATM_TOOLS))
+ifeq ($(strip $(foreach p,$(R76S_ATM_TOOLS),$(CONFIG_PACKAGE_$(p)))),)
+define Build/Compile
+\t+$(MAKE) $(PKG_JOBS) -C $(PKG_BUILD_DIR)/src/include all
+\t+$(MAKE) $(PKG_JOBS) -C $(PKG_BUILD_DIR)/src/lib all
+endef
+
+define Build/Install
+\t$(MAKE) -C $(PKG_BUILD_DIR)/src/include $(MAKE_INSTALL_FLAGS) install
+\t$(MAKE) -C $(PKG_BUILD_DIR)/src/lib $(MAKE_INSTALL_FLAGS) install
+endef
+else
+define Build/Compile
+""")
+    change(path, "define Build/InstallDev\n", "endif\n\ndefine Build/InstallDev\n")
+
+
 def check_gpio(ow):
     driver = (ow/'package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c').read_text()
     if ('GPIOF_ACTIVE_LOW' in driver or '.remove_new' in driver or
@@ -67,6 +89,7 @@ def stage(ow, rescue=False):
            'KCONFIG_NFNETLINK:=CONFIG_NETFILTER_NETLINK=y')
     if not rescue:
         stage_revision(ow)
+        stage_atm(ow)
         subprocess.run(['git', 'apply', str(ROOT/'build/v2/openwrt-linux73.patch')], cwd=ow, check=True)
         check_gpio(ow)
     for key, numbers in PATCHES.items():

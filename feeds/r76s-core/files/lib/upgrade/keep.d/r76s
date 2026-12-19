@@ -11,7 +11,6 @@
 /etc/config/ucitrack
 /etc/config/r76s_ota_state
 /etc/docker/
-/var/lib/docker/
 /etc/config/r76s_ip_policy
 /etc/passwall/
 /etc/passwall2/

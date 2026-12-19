@@ -27,6 +27,8 @@ setImmediate(async()=>{
     current=sample(7,1);await next();assert(!values().includes("R76S-V2.0.10"));assert(values().includes('↓ —'));
     current=null;await next();assert(ids.r76state.textContent.includes('已过期'));
     current=sample(10,8192);await next();assert(values().includes('↓ —'));
+    ids.r76search.value='Docker';ids.r76search.oninput();
+    assert.equal(ids.r76links.children[0].children[0].href,'/admin/services/r76s_docker');
     ids.r76search.value='定时';ids.r76search.oninput();assert.equal(ids.r76links.children.length,1);
     ids.r76search.value='管理员密码';ids.r76search.oninput();
     assert.equal(ids.r76links.children[0].children[0].href,'/admin/system/admin/password');

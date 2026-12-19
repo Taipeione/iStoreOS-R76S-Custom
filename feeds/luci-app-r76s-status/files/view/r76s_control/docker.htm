@@ -1,0 +1,44 @@
+<%+header%>
+<% local url=luci.dispatcher.build_url; local esc=luci.util.pcdata %>
+<style>
+#r76docker{max-width:970px;margin:1rem auto;font-size:15px;line-height:1.65}
+#r76docker .stack{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:1rem}
+#r76docker section{border:1px solid #879ba65c;padding:1.2rem;border-radius:15px;margin-bottom:1rem}
+#r76docker h3{font-size:15px;margin:0;padding:0;border:0;color:inherit}
+#r76docker .state{display:block;font-weight:650;font-size:1.35rem;margin:.3rem 0 1rem}
+#r76docker .ok{color:#098677}
+#r76docker .storage{overflow-wrap:anywhere;padding:.7rem 1rem;border-left:4px solid #098677;background:#0986770d}
+#r76docker nav{display:flex;gap:1.1rem;flex-wrap:wrap}
+</style>
+<div id="r76docker">
+<h2>Docker 存储与启动</h2>
+<% if error_message then %><p role="alert" class="alert-message warning"><%=esc(error_message)%></p><% end %>
+<section>
+<h3>数据目录检查</h3>
+<p class="storage"><%=esc(storage)%></p>
+<p>首次启动前，请在独立的 ext4 或 Btrfs 数据分区内选择目录，至少保留 1 GiB 可用空间。分区须允许写入和执行。重新挂载后可刷新本页复查。</p>
+<nav>
+<a href="<%=url('admin','services','dockerman','configuration')%>">设置数据目录</a>
+<a href="<%=url('admin','system','mounts')%>">管理挂载点</a>
+<a href="<%=url('admin','services','r76s_docker')%>">重新检查</a>
+</nav>
+</section>
+<form method="post" action="<%=url('admin','services','r76s_docker','action')%>">
+<input type="hidden" name="token" value="<%=esc(luci.dispatcher.context.authtoken)%>" />
+<div class="stack">
+<section><h3>当前服务</h3>
+<span class="state <%=running and 'ok' or ''%>"><%=running and '运行中' or '已停止'%></span>
+<button type="submit" class="cbi-button cbi-button-action" name="op" value="<%=running and 'stop' or 'start'%>"><%=running and '停止 Docker' or '启动 Docker'%></button>
+<p>停止服务会中断正在运行的容器。</p></section>
+<section><h3>开机自动启动</h3>
+<span class="state <%=enabled and 'ok' or ''%>"><%=enabled and '已开启' or '已关闭'%></span>
+<button type="submit" class="cbi-button cbi-button-action" name="op" value="<%=enabled and 'disable' or 'enable'%>"><%=enabled and '关闭自动启动' or '开启自动启动'%></button>
+<p>设置对下次开机生效，当前服务保持原状。</p></section>
+</div>
+</form>
+<nav>
+<a class="cbi-button cbi-button-apply" href="<%=url('admin','services','dockerman','overview')%>">进入容器管理</a>
+<a href="<%=url('admin','status','logs','syslog')%>">查看系统日志</a>
+</nav>
+</div>
+<%+footer%>

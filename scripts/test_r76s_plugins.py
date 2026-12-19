@@ -65,7 +65,16 @@ class PluginTests(unittest.TestCase):
                          "usr/libexec/r76s/r76s-scheduled-reboot", "etc/init.d/quickstart"):
                 put(path, b"fixture")
             installer = put("bin/is-opkg", store.LOCAL_APK.encode())
+            put("usr/libexec/r76s/r76s-docker-storage", b"fixture")
+            put("etc/init.d/dockerd", b"boot|start|restart|reload|trace) r76s_guard r76scheck" +
+                b"r76s_guard /usr/libexec/r76s/r76s-docker-storage" * 2)
             server = put("usr/sbin/quickstart", b"\x7fELF\x02" + bytes(13) + b"\xb7\x00")
+            put("usr/lib/docker/cli-plugins/docker-compose", server.read_bytes())
+            put("usr/lib/pppd/2.5.2/pppoe.so", server.read_bytes()).chmod(0o644)
+            start = put("etc/rc.d/S99dockerd", b"fixture")
+            with self.assertRaisesRegex(ValueError, "autostart"):
+                audit.check_image(root, self.manifest)
+            start.unlink()
             evidence = audit.check_image(root, self.manifest)
             pins = json.loads((audit.ROOT / "config/r76s-v2-sources.lock.json").read_text())["management_sources"]
             images = dict(ext4=evidence, squashfs=evidence)

@@ -84,17 +84,25 @@ def check_image(root, manifest):
     if db.is_symlink() or not db.resolve().is_relative_to(root.resolve()):
         raise ValueError("invalid APK database path")
     evidence = compare(manifest, db.read_text())
+    if list((root / "etc/rc.d").glob("S*dockerd")) or list((root / "etc/rc.d").glob("S*containerd")):
+        raise ValueError("Docker autostart in clean image")
     files = {}
     for path in ("usr/libexec/r76s/r76s-ota", "usr/libexec/r76s/gpt.py",
                  "usr/libexec/r76s/r76s-scheduled-reboot", "bin/is-opkg",
+                 "usr/libexec/r76s/r76s-docker-storage", "etc/init.d/dockerd",
+                 "usr/lib/docker/cli-plugins/docker-compose", "usr/lib/pppd/2.5.2/pppoe.so",
                  "usr/sbin/quickstart", "etc/init.d/quickstart"):
         file = root / path
         if (file.is_symlink() or not file.resolve().is_relative_to(root.resolve()) or
-                not file.is_file() or not file.stat().st_mode & 0o111 or not file.stat().st_size):
+                not file.is_file() or (not path.endswith(".so") and not file.stat().st_mode & 0o111) or not file.stat().st_size):
             raise ValueError("missing executable " + path)
         data = file.read_bytes()
-        if path == "usr/sbin/quickstart" and (data[:5] != b"\x7fELF\x02" or data[18:20] != b"\xb7\x00"):
-            raise ValueError("wrong QuickStart architecture")
+        if path == "etc/init.d/dockerd" and (
+                b"boot|start|restart|reload|trace) r76s_guard r76scheck" not in data or
+                data.count(b"r76s_guard /usr/libexec/r76s/r76s-docker-storage") != 2):
+            raise ValueError("Docker storage preflight missing")
+        if path.endswith(("quickstart", "docker-compose", "pppoe.so")) and path.startswith("usr/") and (data[:5] != b"\x7fELF\x02" or data[18:20] != b"\xb7\x00"):
+            raise ValueError("wrong architecture " + path)
         if path == "bin/is-opkg" and (b"--allow-untrusted" in data or b"apk add --simulate" not in data):
             raise ValueError("unverified local iStore installation")
         files[path] = hashlib.sha256(data).hexdigest()

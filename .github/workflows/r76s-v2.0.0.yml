@@ -154,6 +154,7 @@ jobs:
           set -Eeuo pipefail
           lua5.1 scripts/test_r76s_telemetry.lua
           lua5.1 scripts/test_r76s_login.lua
+          lua5.1 scripts/test_r76s_docker.lua
           sh -n files/etc/init.d/r76s-root-password
           lua5.1 scripts/test_r76s_boot_media.lua
           lua5.1 scripts/test_r76s_ota_interlock.lua
@@ -165,7 +166,7 @@ jobs:
           sh -n feeds/r76s-core/files/usr/libexec/r76s/r76s-ota-check
           node --check feeds/luci-app-r76s-status/files/htdocs/luci-static/resources/r76s/home.js
           node scripts/test_r76s_home.js
-          python3 -m unittest scripts.test_r76s_boot_script scripts.test_r76s_kernel scripts.test_r76s_plugins scripts.test_r76s_migration scripts.test_r76s_ota_layout scripts.test_r76s_rescue_kernel
+          python3 -m unittest scripts.test_r76s_boot_script scripts.test_r76s_kernel scripts.test_r76s_plugins scripts.test_r76s_ppp scripts.test_r76s_docker scripts.test_r76s_migration scripts.test_r76s_ota_layout scripts.test_r76s_rescue_kernel
           python3 -c 'from scripts.test_r76s_kernel import KernelTests; KernelTests().roundtrip("ext4")'
           python3 build/v2/preflight.py --repo . | tee -a "$RUNNER_TEMP/source-validation/source-validation.md"
           python3 - <<'PY'
@@ -228,6 +229,9 @@ jobs:
           "$OPENWRT_DIR/scripts/feeds" update -a
           python3 build/v2/feeds.py "$OPENWRT_DIR"
           python3 build/v2/istore.py "$OPENWRT_DIR"
+          python3 build/v2/docker.py "$OPENWRT_DIR"
+          sh -n "$OPENWRT_DIR/feeds/packages/utils/dockerd/files/dockerd.init"
+          R76S_DOCKER_INIT="$OPENWRT_DIR/feeds/packages/utils/dockerd/files/dockerd.init" python3 -m unittest scripts.test_r76s_docker
           bash -n "$OPENWRT_DIR/feeds/store/luci/luci-app-store/root/bin/is-opkg"
           "$OPENWRT_DIR/scripts/feeds" install -a
           sh scripts/r76s-patch-third-party-sources.sh \
@@ -385,6 +389,8 @@ jobs:
           ./scripts/feeds install -a
           python3 "$GITHUB_WORKSPACE/build/v2/istore.py" "$PWD"
           python3 "$GITHUB_WORKSPACE/build/v2/management.py" "$PWD"
+          python3 "$GITHUB_WORKSPACE/build/v2/docker.py" "$PWD"
+          sh -n feeds/packages/utils/dockerd/files/dockerd.init
           sh "$GITHUB_WORKSPACE/scripts/r76s-stage-smartdns-runtime.sh" \
             "$GITHUB_WORKSPACE/feeds/luci-app-r76s-updater" \
             "$RUNNER_TEMP/smartdns-runtime"
@@ -433,6 +439,7 @@ jobs:
             "$RUNNER_TEMP/r76s-app-rules.json" "$PW1" "$PW2"
           cp "$GITHUB_WORKSPACE/config/R76S-V2.config" .config
           printf 'CONFIG_CCACHE_DIR="%s"\n' "$CCACHE_DIR" >> .config
+          printf 'CONFIG_DOWNLOAD_FOLDER="%s"\n' "$DL_DIR" >> .config
           make defconfig 2>&1 | tee "$RUNNER_TEMP/defconfig.log"
           grep -Fx 'CONFIG_IMAGEOPT=y' .config
           grep -Fx 'CONFIG_VERSIONOPT=y' .config
@@ -452,6 +459,10 @@ jobs:
           test -s "${gpio[0]}"
           grep -aFq 'vermagic=7.3.9 ' "${gpio[0]}"
           echo 'GPIO_BUTTON_HOTPLUG=PASS kernel=7.3.9'
+          echo 'BUILD_STAGE=libatm-and-pppoe'
+          make -j"$R76S_JOBS" V=s package/network/utils/linux-atm/compile
+          make -j"$R76S_JOBS" V=s package/network/services/ppp/compile
+          python3 "$GITHUB_WORKSPACE/scripts/r76s_ppp_audit.py" "$PWD"
           echo 'BUILD_STAGE=target-kernel-and-packages-rootfs-firmware'
           make -j"$R76S_JOBS" V=s
           IMAGE_DIR="bin/targets/rockchip/armv8"

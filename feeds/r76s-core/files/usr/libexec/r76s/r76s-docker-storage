@@ -1,0 +1,90 @@
+#!/usr/bin/python3
+"""Read-only Docker preflight. Never create a data directory on an absent mount."""
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+
+GIB = 1024**3
+MIN_FREE = GIB
+SYSTEM = {"/", "/rom", "/overlay", "/tmp", "/boot"}
+
+
+def unique(keys):
+    result = {}
+    for k, value in keys:
+        if k in result:
+            raise ValueError("Docker JSON 出现重复字段")
+        result[k] = value
+    return result
+
+
+def settings(path, driver, alt):
+    if alt:
+        config = Path(alt)
+        if not config.is_absolute() or not config.is_file() or config.stat().st_size > 1024**2:
+            raise ValueError("无法读取指定的 Docker JSON 配置")
+        doc = json.loads(config.read_bytes(), object_pairs_hook=unique)
+        if not isinstance(doc, dict) or "data-root" not in doc:
+            raise ValueError("Docker JSON 需要显式设置 data-root")
+        if doc.get("containerd"):
+            raise ValueError("外部 containerd 数据目录无法校验")
+        path, driver = doc["data-root"], doc.get("storage-driver", "")
+    if (not isinstance(path, str) or not isinstance(driver, str) or not path.startswith("/") or
+            path.startswith("//") or ".." in path.split("/") or any(ord(c) < 32 for c in path)):
+        raise ValueError("Docker 数据目录或驱动配置无效")
+    return Path(path), driver
+
+
+def mounts(text):
+    for line in text.splitlines():
+        left, right = line.split(" - ", 1)
+        fields, extra = left.split(), right.split()
+        point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), fields[4])
+        yield Path(point), fields[2], extra[0], set(fields[5].split(",") + extra[2].split(","))
+
+
+def validate(path, driver, table, device, free, readonly=False):
+    system_devs = {dev for point, dev, _, _ in table if str(point) in SYSTEM}
+    matches = [row for row in table if path == row[0] or row[0] in path.parents]
+    if not matches or not any(str(row[0]) == "/" for row in matches):
+        raise ValueError("无法确认挂载关系")
+    point, dev, fs, options = max(matches, key=lambda row: len(row[0].parts))
+    if dev != device or dev in system_devs or str(point) in SYSTEM:
+        raise ValueError("请先挂载独立数据分区，再选择该分区内的 Docker 目录")
+    drivers = {"ext4": {"", "overlay2", "vfs"}, "btrfs": {"", "overlay2", "vfs", "btrfs"}}
+    if driver not in drivers.get(fs, set()):
+        raise ValueError("请使用 ext4 或 Btrfs 及与其匹配的存储驱动")
+    if readonly or "rw" not in options or options & {"ro", "noexec"}:
+        raise ValueError("Docker 数据分区需要可写并允许执行")
+    if free < MIN_FREE:
+        raise ValueError(f"数据分区仅剩 {free/GIB:.2f} GiB，至少需要 1 GiB")
+    return f"{path} · {fs} · 可用 {free/GIB:.2f} GiB"
+
+
+def inspect(path, driver):
+    parent = path
+    while not parent.exists():
+        if parent == parent.parent or parent.is_symlink():
+            raise ValueError("数据路径存在失效链接")
+        parent = parent.parent
+    if parent.resolve(strict=True) != parent or not stat.S_ISDIR(parent.stat().st_mode):
+        raise ValueError("请直接指定真实目录，不能使用符号链接或文件")
+    dev = parent.stat().st_dev
+    usage = os.statvfs(parent)
+    return validate(path, driver, list(mounts(Path("/proc/self/mountinfo").read_text())),
+                    f"{os.major(dev)}:{os.minor(dev)}", usage.f_bavail * usage.f_frsize,
+                    bool(usage.f_flag & os.ST_RDONLY))
+
+
+if __name__ == "__main__":
+    try:
+        if len(sys.argv) != 4:
+            raise ValueError("需要数据目录、存储驱动及备用配置三个参数")
+        print(inspect(*settings(*sys.argv[1:])))
+    except (OSError, IndexError, UnicodeError, json.JSONDecodeError, RuntimeError):
+        sys.exit("Docker 数据目录、挂载信息或 JSON 配置不可用")
+    except ValueError as exc:
+        sys.exit(str(exc))

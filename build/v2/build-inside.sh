@@ -26,6 +26,8 @@ python3 "$REPO/build/v2/feeds.py" "$PWD"
 ./scripts/feeds install -a
 python3 "$REPO/build/v2/istore.py" "$PWD"
 python3 "$REPO/build/v2/management.py" "$PWD"
+python3 "$REPO/build/v2/docker.py" "$PWD"
+sh -n feeds/packages/utils/dockerd/files/dockerd.init
 
 mkdir -p package/r76s files
 cp -a "$REPO/feeds/." package/r76s/
@@ -61,6 +63,7 @@ python3 "$REPO/scripts/r76s-v2-rules-audit.py" \
     "$REPO/config/rules/r76s-rules.json" "$APP_MANIFEST" "$PW1" "$PW2"
 
 cp "$REPO/config/R76S-V2.config" .config
+printf 'CONFIG_DOWNLOAD_FOLDER="%s"\n' "$DL_DIR" >> .config
 make defconfig 2>&1 | tee "$BUILD/defconfig.log"
 grep -Fx 'CONFIG_IMAGEOPT=y' .config
 grep -Fx 'CONFIG_VERSIONOPT=y' .config
@@ -70,6 +73,7 @@ if grep -F "recursive dependency detected" "$BUILD/defconfig.log"; then exit 1; 
 python3 "$REPO/scripts/r76s_plugin_audit.py" --config .config
 make -j"${R76S_JOBS:-$(nproc)}" V=s
 
+python3 "$REPO/scripts/r76s_ppp_audit.py" "$PWD"
 RELEASE="$BUILD/release/R76S-V2.0.0"
 mkdir -p "$RELEASE"
 find bin/targets/rockchip/armv8 -maxdepth 1 -type f \

@@ -138,7 +138,7 @@ def unpack_root(fs, part, root):
     else:
         run(["e2fsck","-fn",part],check=True)
         root.mkdir()
-        for folder in ("lib","etc","bin","usr/sbin","usr/libexec","usr/share/r76s"):
+        for folder in ("lib","etc","bin","usr/sbin","usr/lib/docker","usr/lib/pppd","usr/libexec","usr/share/r76s"):
             parent = (root/folder).parent
             parent.mkdir(exist_ok=True,parents=True)
             run(["debugfs","-R","rdump /"+folder+" "+str(parent),part],check=True)
@@ -155,7 +155,8 @@ def audit(ow, out, expected):
     config = (k/".config").read_text().splitlines()
     for name in ("ARM64 ARCH_ROCKCHIP CLK_RK3576 PCIE_ROCKCHIP_DW_HOST MMC_DW_ROCKCHIP "
                  "MMC_SDHCI_OF_DWCMSHC DW_WATCHDOG ROCKCHIP_THERMAL HW_RANDOM_ROCKCHIP "
-                 "NETFILTER_NETLINK SQUASHFS EXT4_FS").split():
+                 "CGROUPS CGROUP_SCHED FAIR_GROUP_SCHED CFS_BANDWIDTH CPUSETS MEMCG CGROUP_PIDS "
+                 "NETFILTER_NETLINK SQUASHFS EXT4_FS EXT4_FS_POSIX_ACL EXT4_FS_SECURITY OVERLAY_FS").split():
         need("CONFIG_"+name+"=y" in config, "missing " + name)
     builtins = (k/"modules.builtin").read_text().splitlines()
     phy = nic_config(config, builtins)
