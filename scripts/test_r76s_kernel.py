@@ -86,7 +86,39 @@ class KernelTests(unittest.TestCase):
             if fs == "ext4":
                 subprocess.run(["mkfs.ext4","-q","-F","-d",root,image,"16M"],check=True)
             else:
-                subprocess.run(["mksquashfs",root,image,"-noappend","-no-progress","-quiet"],check=True)
+                subprocess.run(["mksquashfs",root,image,"-noappend","-no-xattrs","-no-progress","-quiet"],check=True)
             tree = Path(tmp)/"out"
             audit.unpack_root(fs,image,tree)
             self.assertEqual(audit.check_overlay(tree,repo),audit.check_overlay(root,repo))
+
+    def test_phy_build_evidence(self):
+        builtin = ["kernel/drivers/net/phy/realtek/realtek.ko"]
+        cfg = ["CONFIG_R8169=m","CONFIG_REALTEK_PHY=y"]
+        self.assertEqual(audit.nic_config(cfg,builtin),"y")
+        with self.assertRaises(ValueError):
+            audit.nic_config(cfg,[])
+        cfg[1]="CONFIG_REALTEK_PHY=m"
+        self.assertEqual(audit.nic_config(cfg,[]),"m")
+        with self.assertRaises(ValueError):
+            audit.nic_config(cfg,builtin)
+        with self.assertRaises(ValueError):
+            audit.nic_config(cfg[:1],[])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            d = root/"lib/modules/7.3.9"
+            d.mkdir(parents=True)
+            blob = bytes.fromhex("7f454c4602")+bytes(13)+bytes.fromhex("b700")+b"vermagic=7.3.9 SMP"
+            (d/"r8169.ko").write_bytes(blob)
+            self.assertEqual(audit.inspect_root(root,"y"),["r8169"])
+            with self.assertRaises(ValueError):
+                audit.inspect_root(root,"m")
+            (d/"realtek.ko").write_bytes(blob)
+            with self.assertRaises(ValueError):
+                audit.inspect_root(root,"y")
+
+    def test_boot_fit_binding(self):
+        sample=bytes.fromhex("d00dfeed")+b"Linux-7.3.9 friendlyarm,nanopi-r76s"
+        self.assertEqual(len(audit.verify_fit(sample,sample)),64)
+        for data in (sample+b"changed",sample[4:],sample.replace(b"r76s",b"r75s")):
+            with self.assertRaises(ValueError):
+                audit.verify_fit(data,sample)

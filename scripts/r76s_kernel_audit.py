@@ -1,4 +1,5 @@
 """Read kernel evidence from the actual build and both root filesystems."""
+import hashlib
 import json
 import re
 import shutil
@@ -63,7 +64,25 @@ def check_overlay(root, repo):
     return checked
 
 
-def inspect_root(root):
+def nic_config(config, builtin):
+    # OpenWrt kconfig.pl m+ preserves a target's built-in driver over a
+    # package asking for a module. Validate that choice against kbuild output.
+    need("CONFIG_R8169=m" in config, "missing R8169 module selection")
+    path = "kernel/drivers/net/phy/realtek/realtek.ko"
+    selected = [v for v in ("y", "m") if "CONFIG_REALTEK_PHY="+v in config]
+    need(len(selected)==1 and (selected[0]=="y") == (path in builtin),
+         "Realtek PHY selection and modules.builtin disagree")
+    return selected[0]
+
+
+def verify_fit(data, built):
+    need(data[:4]==bytes.fromhex("d00dfeed") and b"Linux-7.3.9" in data
+         and b"friendlyarm,nanopi-r76s" in data, "wrong FIT or DTB")
+    need(data==built, "boot partition kernel differs from this build")
+    return hashlib.sha256(data).hexdigest()
+
+
+def inspect_root(root, phy="m"):
     modules, = (root/"lib/modules").iterdir()
     need(modules.name == VERSION, "module directory mismatch")
     drivers = set()
@@ -72,7 +91,8 @@ def inspect_root(root):
         need(data[:5] == b"\x7fELF\x02" and data[18:20] == b"\xb7\x00", f"wrong architecture {ko.name}")
         need(b"vermagic=" + VERSION.encode() + b" " in data, f"vermagic mismatch {ko.name}")
         drivers.add(ko.stem)
-    need({"r8169","realtek"} <= drivers, "missing NIC modules")
+    need("r8169" in drivers, "missing r8169")
+    need(("realtek" in drivers) == (phy=="m"), "wrong Realtek PHY packaging")
     return sorted(drivers)
 
 
@@ -99,6 +119,10 @@ def audit(ow, out):
                  "MMC_SDHCI_OF_DWCMSHC DW_WATCHDOG ROCKCHIP_THERMAL HW_RANDOM_ROCKCHIP "
                  "NETFILTER_NETLINK SQUASHFS EXT4_FS").split():
         need("CONFIG_"+name+"=y" in config, "missing " + name)
+    builtins = (k/"modules.builtin").read_text().splitlines()
+    phy = nic_config(config, builtins)
+    shutil.copyfile(k/"modules.builtin", out/"modules.builtin")
+    fit = (k.parent/"friendlyarm_nanopi-r76s-kernel.bin").read_bytes()
     manifest, = out.glob("*.manifest")
     abi = check_manifest(manifest.read_text(), (k/".vermagic").read_text().strip())
     shutil.copyfile(manifest, out/"PackageList.txt")
@@ -115,10 +139,15 @@ def audit(ow, out):
         need(b"Linux-7.3.9" in raw[a:a+b] and b"friendlyarm,nanopi-r76s" in raw[a:a+b], "boot image")
         with tempfile.TemporaryDirectory() as tmp:
             part, root = Path(tmp)/"rootfs", Path(tmp)/"tree"
+            boot, kernel = Path(tmp)/"boot.ext4", Path(tmp)/"kernel.img"
+            boot.write_bytes(raw[a:a+b])
+            run(["debugfs","-R","dump /kernel.img "+str(kernel),boot],check=True)
+            digest = verify_fit(kernel.read_bytes(),fit)
             part.write_bytes(raw[c:c+d])
             del raw
             unpack_root(fs, part, root)
-            findings[fs] = dict(boot_start=a,root_start=c,root_size=d,modules=inspect_root(root),
+            findings[fs] = dict(boot_start=a,root_start=c,root_size=d,modules=inspect_root(root,phy),
+                                fit_sha256=digest,realtek_phy=phy,
                                 overlay=check_overlay(root, Path(__file__).resolve().parents[1]))
     need(findings["squashfs"] == findings["ext4"], "rootfs kernel/layout mismatch")
     feeds = {p.name:check_output(["git","rev-parse","HEAD"],cwd=p,text=True).strip()
