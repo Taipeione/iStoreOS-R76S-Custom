@@ -113,6 +113,7 @@ function render(d) {
         row(ports,'↓ / ↑',rate(speed(name,'rx'))+' / '+rate(speed(name,'tx')));
     }
     for(const [name,on] of Object.entries(d.services))row(ports,name,on?t('运行中','Running'):t('已停止','Stopped'));
+    if (d.ota_update) row(ports,t('可用固件更新','Firmware update available'),d.ota_update);
     row(ports,t('OTA 验签公钥','OTA public key'),d.ota_ready?t('已配置','Installed'):t('未配置','Unavailable'));
     el('grid').replaceChildren(fragment);last=d;
 }

@@ -79,6 +79,12 @@ function M.snapshot()
         end
     end
     r.ota_ready=fs.access("/usr/share/r76s/ota-public.pem") and true or false
+    if r.ota_ready then
+        local m=require("luci.jsonc").parse(read("/tmp/r76s-ota/latest.json"))
+        if type(m)=="table" and m.checked==true and m.current==r.release and m.newer==true then
+            r.ota_update=m.revision
+        end
+    end
     r.at=tonumber(read("/proc/uptime"):match("^[%d%.]+"))
     return r
 end

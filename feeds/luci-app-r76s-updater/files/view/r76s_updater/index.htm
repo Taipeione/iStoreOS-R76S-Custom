@@ -239,6 +239,18 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
         </tr>
 
         <tr class="tr">
+          <th scope="row" class="td">自动检查</th>
+          <td class="td" id="r76s-auto"></td>
+        </tr>
+        <tr class="tr">
+          <th scope="row" class="td">发布信息</th>
+          <td class="td" id="r76s-release"></td>
+        </tr>
+        <tr class="tr">
+          <th scope="row" class="td">更新日志</th>
+          <td class="td" id="r76s-notes" style="white-space:pre-wrap;overflow-wrap:anywhere"></td>
+        </tr>
+        <tr class="tr">
           <th scope="row" class="td">当前启动盘</th>
           <td class="td" id="r76s-boot">读取中...</td>
         </tr>
@@ -486,7 +498,7 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
       return;
 
     byId('r76s-current').textContent =
-      (s.current && s.current.revision) || '未知';
+      ((s.current && s.current.revision) || '未知') + ' · Linux ' + ((s.current && s.current.kernel) || '未知');
 
     byId('r76s-title').textContent =
       ((s.current && s.current.revision) || 'R76S') + ' · 在线升级';
@@ -500,8 +512,20 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
 
     byId('r76s-latest').textContent =
       s.checked
-        ? ((s.latest && s.latest.revision) || '未知')
+        ? s.latest.revision + ' · Linux ' + s.latest.kernel
         : '尚未检查';
+
+    byId('r76s-check').disabled = !s.key_ready;
+    byId('r76s-auto').textContent = !s.key_ready ? '等待配置 V2 公钥' :
+      (s.auto_check ? '时间同步后每天检查，安装需确认' : '已关闭') +
+      (s.checked ? ' · 上次检查 ' + new Date(s.latest.checked_at * 1000).toLocaleString() : '');
+    if (s.refresh_error)
+      byId('r76s-auto').textContent += ' · ' + new Date(s.refresh_error * 1000).toLocaleString() +
+        ' 刷新失败' + (s.checked ? '，当前显示上次验签结果' : '');
+    byId('r76s-release').textContent = s.checked ?
+      new Date(s.latest.published_at).toLocaleString() + ' · ' +
+      (s.latest.size / 1048576).toFixed(2) + ' MiB' : '暂无';
+    byId('r76s-notes').textContent = s.checked ? s.latest.changelog : '暂无';
 
     byId('r76s-status').textContent =
       s.status_text || '未知';

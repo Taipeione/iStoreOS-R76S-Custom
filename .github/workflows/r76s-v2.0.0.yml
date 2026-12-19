@@ -155,6 +155,8 @@ jobs:
           lua5.1 scripts/test_r76s_telemetry.lua
           lua5.1 scripts/test_r76s_boot_media.lua
           lua5.1 scripts/test_r76s_ota_interlock.lua
+          lua5.1 scripts/test_r76s_ota_refresh.lua
+          sh -n feeds/r76s-core/files/usr/libexec/r76s/r76s-ota-check
           node --check feeds/luci-app-r76s-status/files/htdocs/luci-static/resources/r76s/home.js
           node scripts/test_r76s_home.js
           python3 -m unittest scripts.test_r76s_kernel scripts.test_r76s_migration scripts.test_r76s_ota_layout scripts.test_r76s_rescue_kernel

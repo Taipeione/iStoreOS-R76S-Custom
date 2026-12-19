@@ -112,14 +112,28 @@ local function fetch(url,dst)
     if not is_image then fs.remove(dst) end
     local options='curl --continue-at - --fail --location --proto =https --proto-redir =https '..
         '--connect-timeout 15 --max-time 3600 --retry 5 --retry-delay 3 --retry-connrefused '
+    if not is_image then
+        options='curl --fail --location --proto =https --proto-redir =https '..
+            '--connect-timeout 8 --max-time 15 --max-filesize 65536 '
+    end
     local redirect=is_image and (' --progress-bar 2>'..q(progress)) or ' >/dev/null 2>&1'
     local rc=sys.call(options..q(url)..' -o '..q(dst)..redirect)
+    if not is_image then assert(rc==0,'更新信息下载失败 (RC='..rc..')') end
     assert(rc==0,'下载失败；已保留 .part 文件，可继续下载 (RC='..tostring(rc)..')')
 end
 
-local function manifest()
-    assert(call('openssl pkeyutl -verify -pubin -inkey /usr/share/r76s/ota-public.pem -rawin -in '..q(run..'/ota.json')..' -sigfile '..q(run..'/ota.json.sig')),'OTA 元数据签名无效')
-    local m=json.parse(read(run..'/ota.json'))
+local index=run..'/latest.json'
+local refresh_started=false
+local function manifest(slot)
+    if not slot then
+        local cache=json.parse(read(index))
+        assert(type(cache)=='table','请先检查更新')
+        slot=cache.slot
+    end
+    assert(slot=='a' or slot=='b','更新缓存无效')
+    local path=run..'/ota-'..slot..'.json'
+    assert(call('openssl pkeyutl -verify -pubin -inkey /usr/share/r76s/ota-public.pem -rawin -in '..q(path)..' -sigfile '..q(path..'.sig')),'OTA 元数据签名无效')
+    local m=json.parse(read(path))
     assert(type(m)=='table' and m.schema_version==2 and revision(m.version or ''),'OTA 元数据格式无效')
     assert(m.project_id=='taipeione.r76s.openwrt.v2' and m.channel=='R76S-openwrt-v2-stable','升级项目或通道不匹配')
     assert(m.layout=='r76s-mbr-64-512' and m.filesystem=='squashfs' and m.package_manager=='apk','升级布局不匹配')
@@ -133,6 +147,37 @@ local function manifest()
     assert(m.url==repository..m.version..'/'..m.image,'OTA 镜像地址不规范')
     assert(type(m.sha256)=='string' and #m.sha256==64 and m.sha256:match('^%x+$'),'OTA SHA256 无效')
     assert(type(m.size)=='number' and m.size>0 and m.size<1024*1024*1024,'OTA 镜像大小无效')
+    assert(type(m.published_at)=='string' and m.published_at:match('^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ$'),'缺少 UTC 发布时间')
+    assert(type(m.changelog)=='string' and #m.changelog>0 and #m.changelog<=8192,'更新日志格式无效')
+    return m
+end
+
+-- Keep the active signed pair untouched until the new pair passes every gate.
+-- A single atomic rename publishes both the selected slot and its UI summary.
+local function refresh()
+    assert(fs.access('/usr/share/r76s/ota-public.pem'),'未配置独立 V2 验签公钥，已禁用在线更新')
+    refresh_started=true
+    local previous=json.parse(read(index)) or {}
+    local slot=previous.slot=='a' and 'b' or 'a'
+    local path=run..'/ota-'..slot..'.json'
+    local channel=selected_channel()
+    fetch(channel_url(channel,'ota.json'),path)
+    fetch(channel_url(channel,'ota.json.sig'),path..'.sig')
+    local m=manifest(slot)
+    local current=read('/etc/openwrt_release'):match("DISTRIB_REVISION='([^']+)'")
+    assert(revision(current or '') and current:match('^R76S%-V2%.'),'不支持当前固件版本')
+    local summary={slot=slot,checked=true,checked_at=os.time(),current=current,
+        key=m.openwrt_version..'-'..m.version,revision=m.version,image=m.image,
+        size=m.size,sha256=m.sha256,kernel=m.kernel,changelog=m.changelog,
+        published_at=m.published_at,newer=revision(m.version)>revision(current)}
+    assert(fs.writefile(index..'.tmp',json.stringify(summary)))
+    assert(fs.rename(index..'.tmp',index))
+    fs.remove(run..'/refresh-error')
+    if previous.sha256~=m.sha256 and arg[1]~='auto-check' then
+        fs.remove('/tmp/r76s-ota-verify.state')
+        fs.remove(image..'.part')
+        fs.remove(progress)
+    end
     return m
 end
 
@@ -181,31 +226,34 @@ local function transaction_body()
     -- Re-read the durable phase after obtaining the lock. A late caller
     -- must never replace a prior launching/flashing marker with a failure.
     reject_flashing_state()
-    can_record_failure=true
+    can_record_failure=phase~='auto-check'
     assert(not fs.access('/var/run/r76s-migration') and not fs.access('/var/run/r76s-reboot-pending'),'配置迁移或重启正在进行')
     if phase=='channel' then
         assert((arg[2] or 'stable')=='stable','V2.0.0 不支持测试 OTA 通道')
         local uci=require 'uci'.cursor()
         assert(uci:set('r76s','main','channel','stable'))
         assert(uci:commit('r76s'))
-        fs.remove(run..'/ota.json'); fs.remove(run..'/ota.json.sig'); fs.remove(run..'/state.json')
-        fs.remove('/var/run/ota/ota.latest'); fs.remove(image); fs.remove(image..'.part')
+        fs.remove(index)
+        fs.remove(run..'/state.json')
+        fs.remove(image); fs.remove(image..'.part')
         fs.remove('/tmp/firmware.img.sha256sum'); fs.remove(progress)
         fs.remove('/tmp/r76s-ota-verify.state'); fs.remove('/tmp/r76s-ota.meta')
         persist({phase='channel_changed',channel='stable',release='stable'})
+    elseif phase=='auto-check' then
+        local uci=require('uci').cursor()
+        assert(uci:get('r76s','main','auto_check')~='0' and fs.access('/var/run/r76s-time-synced'),'未启用自动检查或时间未同步')
+        assert(uci:get('r76s_ota_state','state','pending')~='1' and
+            uci:get('r76s_ota_state','state','standard_preserve')~='1' and
+            not fs.access('/tmp/r76s-ota-install-ui.lock') and
+            not fs.access(image) and not fs.access(image..'.part'),'已有待处理的升级')
+        refresh()
     elseif phase=='check' then
-        local channel=selected_channel()
-        fetch(channel_url(channel,'ota.json'),run..'/ota.json.part')
-        fetch(channel_url(channel,'ota.json.sig'),run..'/ota.json.sig.part')
-        assert(fs.rename(run..'/ota.json.part',run..'/ota.json'))
-        assert(fs.rename(run..'/ota.json.sig.part',run..'/ota.json.sig'))
-        local m=manifest()
-        assert(revision(m.version or ''),'OTA metadata 未提供有效版本')
-        fs.mkdirr('/var/run/ota')
-        assert(fs.writefile('/var/run/ota/ota.latest','[25.12.6-'..m.version..']('..m.image..')\nSHA256: '..m.sha256..'\n'))
+        local m=refresh()
         persist({phase='checked',channel='stable',release=m.version,version=m.version,size=m.size})
     elseif phase=='download' then
         local m=manifest()
+        local current=read('/etc/openwrt_release'):match("DISTRIB_REVISION='([^']+)'")
+        assert(revision(current or '') and revision(m.version)>revision(current),'没有可下载的新版本')
         local free=tonumber(sys.exec("df -Pk /tmp | awk 'END {print $4}'")) or 0
         assert(free*1024>m.size*2+16*1024*1024,'/tmp 空间不足，至少需要镜像两倍空间')
         persist({phase='downloading',version=m.version,size=m.size,started_at=os.time()})
@@ -214,7 +262,10 @@ local function transaction_body()
         local stat=fs.stat(image..'.part')
         assert(stat and stat.size==m.size,'下载文件大小不匹配；已保留 .part 文件')
         local digest=sys.exec('sha256sum '..q(image..'.part')..' 2>/dev/null'):match('^(%x+)')
-        assert(digest==m.sha256,'SHA256 校验失败；已保留 .part 文件')
+        if digest~=m.sha256 then
+            fs.remove(image..'.part')
+            error('SHA256 校验失败，重试时将从头下载')
+        end
         assert(fs.rename(image..'.part',image))
         fs.remove(progress)
         assert(fs.writefile('/tmp/firmware.img.sha256sum',digest..'\n'))
@@ -261,6 +312,9 @@ end
 
 ok,err=pcall(transaction_body)
 if not ok then
+    if lock_acquired and refresh_started then
+        fs.writefile(run..'/refresh-error',tostring(os.time()))
+    end
     if lock_acquired and can_record_failure and not flash_launched then
         if preserve_started then clear_pending_target() end
         persist({phase='failed',operation=phase,message=tostring(err)})

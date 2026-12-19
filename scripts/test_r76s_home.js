@@ -21,9 +21,10 @@ setImmediate(async()=>{
     const values=()=>ids.r76grid.labels.join(' ');
     assert(values().includes('↓ —'));
     assert.equal(ids.r76title.textContent,'<invalid>');
-    current=sample(4,3172);await next();
+    current=sample(4,3172);current.ota_update='R76S-V2.0.10';await next();
+    assert(values().includes('R76S-V2.0.10'));
     assert(values().includes('1.0 KiB/s')&&values().includes('75.0%'));
-    current=sample(7,1);await next();assert(values().includes('↓ —'));
+    current=sample(7,1);await next();assert(!values().includes("R76S-V2.0.10"));assert(values().includes('↓ —'));
     current=null;await next();assert(ids.r76state.textContent.includes('已过期'));
     current=sample(10,8192);await next();assert(values().includes('↓ —'));
     ids.r76search.value='定时';ids.r76search.oninput();assert.equal(ids.r76links.children.length,1);

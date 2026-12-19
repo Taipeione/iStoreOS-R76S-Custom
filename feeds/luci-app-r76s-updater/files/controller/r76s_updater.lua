@@ -82,6 +82,7 @@ local function release_info()
     local target = text:match("DISTRIB_TARGET='([^']*)'") or "unknown"
     return {
         release = release,
+        kernel = trim(readfile("/proc/sys/kernel/osrelease")),
         revision = revision,
         target = target,
         key = release .. "-" .. revision
@@ -97,23 +98,13 @@ local function channel_label(channel)
 end
 
 local function latest_info()
-    local text = readfile("/var/run/ota/ota.latest")
-    if text == "" then
-        return { checked = false }
+    if fs.access("/usr/share/r76s/ota-public.pem") then
+        local m = jsonc.parse(readfile("/tmp/r76s-ota/latest.json"))
+        if type(m) == "table" and m.checked == true and m.current == release_info().revision then
+            return m
+        end
     end
-
-    local first = text:match("([^\r\n]+)") or ""
-    local key, image = first:match("^%[([^%]]+)%]%(([^%)]+)%)")
-    local sha = text:match("SHA256:%s*([0-9a-fA-F]+)")
-    local revision = key and key:match("(V[%w%.%-_]+)$") or nil
-
-    return {
-        checked = key ~= nil,
-        key = key or "",
-        revision = revision or key or "",
-        image = image or "",
-        sha256 = sha or ""
-    }
+    return { checked = false }
 end
 
 local function boot_info()
@@ -151,6 +142,7 @@ local function save_verify_state(state)
         "metadata=" .. (state.metadata or "not_checked"),
         "ota_signature=" .. (state.ota_signature or "not_checked"),
         "sysupgrade=" .. (state.sysupgrade or "not_checked"),
+        "target_sha=" .. (state.target_sha or ""),
         "actual_sha=" .. (state.actual_sha or "")
     }
     fs.writefile(VERIFY_STATE, table.concat(lines, "\n") .. "\n")
@@ -195,6 +187,9 @@ local function download_info(latest)
         state = "done"
         percent = 100
         message = "下载完成"
+    elseif transaction.phase == "failed" and transaction.operation == "download" then
+        state = "failed"
+        message = transaction.message or "下载失败，请重试"
     elseif part_exists then
         state = "downloading"
         if total_bytes > 0 then
@@ -237,14 +232,21 @@ local function build_status()
 
     local checked = latest.checked and true or false
     local is_latest = checked and current.key == latest.key or false
-    local update_available = checked and not is_latest or false
+    local update_available = checked and latest.newer == true
+    local key_ready = fs.access("/usr/share/r76s/ota-public.pem") and true or false
+    if not checked or verify.target_sha ~= latest.sha256 or
+       (verify.sha256 == "pass" and verify.actual_sha ~= latest.sha256) then verify = {} end
     local status_text = "尚未检查"
 
-    if checked then
+    if not key_ready then
+        status_text = "缺少独立 V2 验签公钥，在线更新已停用"
+    elseif checked then
         if is_latest then
             status_text = "已是最新版"
+        elseif update_available then
+            status_text = "发现新版本 " .. latest.revision
         else
-            status_text = "发现新版本 " .. (latest.revision or latest.key)
+            status_text = "通道版本较旧，已阻止降级"
         end
     end
 
@@ -266,6 +268,9 @@ local function build_status()
 
     return {
         current = current,
+        key_ready = key_ready,
+        refresh_error = tonumber(readfile("/tmp/r76s-ota/refresh-error")),
+        auto_check = require("uci").cursor():get("r76s","main","auto_check") ~= "0",
         channel = channel,
         channel_label = channel_label(channel),
         latest = latest,
@@ -294,6 +299,7 @@ local function verify_image()
     local latest = latest_info()
     local result = {
         ok = false,
+        target_sha = latest.sha256,
         sha256 = "fail",
         metadata = "fail",
         ota_signature = "fail",
@@ -430,8 +436,9 @@ function api_check()
 end
 
 function api_download()
-    if not latest_info().checked then
-        run_with_rc("/usr/libexec/r76s/r76s-ota check >/tmp/r76s-ota-check.log 2>&1")
+    if latest_info().newer ~= true then
+        json_reply({ok=false,output="请先检查可用的新版本。",status=build_status()})
+        return
     end
 
     fs.remove(VERIFY_STATE)
@@ -462,11 +469,10 @@ function api_install()
     end
 
     local ok, response = pcall(function()
-        local current = release_info()
         local latest = latest_info()
         local boot = boot_info()
 
-        if not latest.checked or current.key == latest.key then
+        if not latest.checked or latest.newer ~= true then
             return {ok=false, message="当前已经是最新版，不执行重复刷写。"}
         end
 

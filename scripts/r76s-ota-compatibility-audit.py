@@ -36,6 +36,13 @@ def main() -> int:
     check("sysupgrade compatibility test is required", "/sbin/sysupgrade -T" in text)
     disk = (root/"feeds/luci-app-r76s-updater/files/gpt.py").read_text()
     controller = (root/"feeds/luci-app-r76s-updater/files/controller/r76s_updater.lua").read_text()
+    worker = (ota.parent / "r76s-ota-check").read_text()
+    check("automatic refresh only requests V2 metadata", "r76s-ota auto-check" in worker and
+          all(word not in worker for word in ("r76s-ota download", "r76s-ota install", "sysupgrade")) and
+          "r76s-time-synced" in worker and "r76s.main.auto_check" in worker)
+    check("V2 signed cache is independent of legacy OTA",
+          "ota.latest" not in text+controller and "/tmp/r76s-ota/latest.json" in controller and
+          0 <= text.find("local m=manifest(slot)") < text.find("fs.rename(index..'.tmp',index)"))
     check("actual eMMC and image layout compared before sysupgrade test",
           0 <= text.find("gpt.py ota") < text.find("/sbin/sysupgrade -T") and
           all(token in disk for token in ("check_ota_image(file)", "mbr_v2(device.read(512))",

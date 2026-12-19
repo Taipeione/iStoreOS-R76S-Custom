@@ -1,0 +1,14 @@
+#!/bin/sh
+# Only refresh signed release information. Leave downloads and installs to LuCI.
+delay=90
+while sleep "$delay"; do
+    delay=300
+    [ "$(uci -q get r76s.main.auto_check)" != 0 ] || continue
+    [ -f /var/run/r76s-time-synced ] || continue
+    [ ! -d /tmp/r76s-ota/lock ] || continue
+    if /usr/libexec/r76s/r76s-ota auto-check; then
+        delay=86400
+    else
+        delay=3600
+    fi
+done
