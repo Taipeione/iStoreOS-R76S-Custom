@@ -8,7 +8,10 @@ echo "266801862c9183b0152a332ec46e43642ac051b93edd17e858ff450e5eb56fae  $zip" | 
 unzip -q "$zip" boot.img rootfs.img parameter.txt
 go test -v main.go upload_test.go
 grep -F '0x00010000@0x00036000(recovery),0x00280000@0x00046000(rootfs)' parameter.txt
-7zz e -so boot.img kernel.img > source.fit
+echo '04e2719edd8cba20c5472ca537e4d70e4be5f30a901e4245c6cdac34eee6e4ff  Image
+a0d5691a1939a8ef8ca4790ef975fc2fdb8072523e5f44255659c08ea98d340b  kernel.config' | sha256sum -c -
+debugfs -R 'dump /kernel.img source.fit' boot.img
+test -s source.fit
 dumpimage -T flat_dt -p 1 -o r76s.dtb source.fit
 test "$(fdtget r76s.dtb / compatible)" = 'friendlyarm,nanopi-r76s rockchip,rk3576'
 unsquashfs -d "$root/fs" rootfs.img bin/busybox lib/libc.so lib/ld-musl-aarch64.so.1 'lib/firmware/rtl_nic/rtl8125*.fw'

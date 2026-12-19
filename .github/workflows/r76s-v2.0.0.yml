@@ -104,7 +104,7 @@ jobs:
       - name: Build and inspect RAM recovery FIT
         run: |
           sudo apt-get update
-          sudo apt-get install -y cpio u-boot-tools device-tree-compiler squashfs-tools 7zip
+          sudo apt-get install -y cpio u-boot-tools device-tree-compiler squashfs-tools e2fsprogs
           bash recovery/pack.sh
       - uses: actions/upload-artifact@v4
         with:
