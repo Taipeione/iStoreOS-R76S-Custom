@@ -23,6 +23,20 @@ def change(path, before, after):
     path.write_text(text.replace(before, after))
 
 
+def stage_revision(ow):
+    # The upstream revision drives base-files APK versioning. Use VERSION_CODE
+    # only in the visible release fields and Rockchip sysupgrade metadata.
+    etc = ow/'package/base-files/files/etc'
+    change(etc/'openwrt_release',"DISTRIB_REVISION='%R'","DISTRIB_REVISION='%C'")
+    change(etc.parent/'usr/lib/os-release','BUILD_ID="%R"','BUILD_ID="%C"')
+    path = ow/'include/image-commands.mk'
+    text, marker, tail = path.read_text().partition('define Build/append-metadata')
+    old = '"revision": "$(call json_quote,$(REVISION))"'
+    if not marker or text.count(old)!=1 or 'metadata_json =' not in text:
+        raise ValueError("unexpected fwtool metadata template")
+    path.write_text(text.replace(old,old.replace('$(REVISION)','$(VERSION_CODE)'))+marker+tail)
+
+
 def check_gpio(ow):
     driver = (ow/'package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c').read_text()
     if ('GPIOF_ACTIVE_LOW' in driver or '.remove_new' in driver or
@@ -52,6 +66,7 @@ def stage(ow, rescue=False):
            '$(eval $(call nf_add,NFNETLINK,CONFIG_NETFILTER_NETLINK, $(P_XT)nfnetlink))',
            'KCONFIG_NFNETLINK:=CONFIG_NETFILTER_NETLINK=y')
     if not rescue:
+        stage_revision(ow)
         subprocess.run(['git', 'apply', str(ROOT/'build/v2/openwrt-linux73.patch')], cwd=ow, check=True)
         check_gpio(ow)
     for key, numbers in PATCHES.items():

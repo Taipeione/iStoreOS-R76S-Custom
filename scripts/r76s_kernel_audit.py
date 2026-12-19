@@ -35,6 +35,23 @@ def check_login(root, expected):
     return "provisioned"
 
 
+def check_identity(root, meta):
+    expected = {"version":"25.12.6","target":"rockchip/armv8",
+                "revision":"R76S-V2.0.0","board":"friendlyarm_nanopi-r76s"}
+    need(all(meta["version"].get(k)==v for k,v in expected.items()), "fwtool identity mismatch")
+    release = (root/"etc/openwrt_release").read_text().splitlines()
+    for name, value in (("REVISION",expected["revision"]),("RELEASE",expected["version"]),("TARGET",expected["target"])):
+        prefix = "DISTRIB_"+name+"="
+        need([line for line in release if line.startswith(prefix)]==[prefix+"'"+value+"'"],
+             "rootfs identity mismatch "+name)
+    os_path = root/"etc/os-release"
+    need(os_path.is_symlink() and os_path.readlink()==Path("../usr/lib/os-release"), "os-release link mismatch")
+    os_release = (root/"usr/lib/os-release").read_text().splitlines()
+    need([s for s in os_release if s.startswith("BUILD_ID=")]==['BUILD_ID="R76S-V2.0.0"'],
+         "os-release mismatch")
+    return expected["revision"]
+
+
 def check_manifest(text, magic):
     packages = dict(line.split(" - ", 1) for line in text.splitlines() if " - " in line)
     abi = packages["kernel"]
@@ -125,6 +142,8 @@ def unpack_root(fs, part, root):
             parent = (root/folder).parent
             parent.mkdir(exist_ok=True,parents=True)
             run(["debugfs","-R","rdump /"+folder+" "+str(parent),part],check=True)
+        (root/"usr/lib").mkdir(exist_ok=True)
+        run(["debugfs","-R","dump /usr/lib/os-release "+str(root/"usr/lib/os-release"),part],check=True)
 
 
 def audit(ow, out, expected):
@@ -176,6 +195,7 @@ def audit(ow, out, expected):
             unpack_root(fs, part, root)
             findings[fs] = dict(boot_start=a,root_start=c,root_size=d,modules=inspect_root(root,phy),
                                 fit_sha256=digest,realtek_phy=phy,login=check_login(root,expected),
+                                revision=check_identity(root,meta),
                                 overlay=check_overlay(root, Path(__file__).resolve().parents[1]))
     need(findings["squashfs"] == findings["ext4"], "rootfs kernel/layout mismatch")
     feeds = {p.name:check_output(["git","rev-parse","HEAD"],cwd=p,text=True).strip()

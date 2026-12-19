@@ -47,6 +47,8 @@ def main() -> int:
             "CONFIG_TARGET_rockchip_armv8=y",
             "CONFIG_TARGET_rockchip_armv8_DEVICE_friendlyarm_nanopi-r76s=y",
             "CONFIG_USE_APK=y",
+            "CONFIG_IMAGEOPT=y",
+            "CONFIG_VERSIONOPT=y",
             "CONFIG_PACKAGE_apk-mbedtls=y",
             'CONFIG_VERSION_NUMBER="25.12.6"',
             'CONFIG_VERSION_CODE="R76S-V2.0.0"',

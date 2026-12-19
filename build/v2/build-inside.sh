@@ -60,6 +60,10 @@ python3 "$REPO/scripts/r76s-v2-rules-audit.py" \
 
 cp "$REPO/config/R76S-V2.config" .config
 make defconfig 2>&1 | tee "$BUILD/defconfig.log"
+grep -Fx 'CONFIG_IMAGEOPT=y' .config
+grep -Fx 'CONFIG_VERSIONOPT=y' .config
+grep -Fx 'CONFIG_VERSION_NUMBER="25.12.6"' .config
+grep -Fx 'CONFIG_VERSION_CODE="R76S-V2.0.0"' .config
 if grep -F "recursive dependency detected" "$BUILD/defconfig.log"; then exit 1; fi
 make -j"${R76S_JOBS:-$(nproc)}" V=s
 

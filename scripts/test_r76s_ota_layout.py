@@ -88,3 +88,36 @@ class OTALayoutTests(unittest.TestCase):
                     compressed+frame(0),gzip.compress(b"short")+frame(1)):
             with self.assertRaises(ValueError):
                 gpt.check_ota_image(io.BytesIO(bad))
+
+    def test_read_only_tf_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            def write(name,value):
+                target=root/name
+                target.parent.mkdir(parents=True,exist_ok=True)
+                target.write_bytes(value.encode() if isinstance(value,str) else value)
+            block="sys/class/block/mmcblk3"
+            mount="90 12 179:98 / /rom ro,relatime - squashfs /dev/root ro\n"
+            setup={
+                "proc/device-tree/compatible":b"friendlyarm,nanopi-r76s\0rockchip,rk3576\0",
+                "usr/share/r76s/openwrt-v2":"taipeione.r76s.openwrt.v2\n",
+                "etc/openwrt_release":"DISTRIB_REVISION='R76S-V2.0.0'\nDISTRIB_RELEASE='25.12.6'\nDISTRIB_TARGET='rockchip/armv8'\n",
+                "proc/sys/kernel/osrelease":"7.3.9\n","proc/self/mountinfo":mount,
+                "sys/dev/block/179:98/uevent":"DEVNAME=mmcblk3p2\n",block+"/device/type":"SD\n",
+                block+"/size":"16777216",block+"/queue/logical_block_size":"512",block+"p2/dev":"179:98",
+                block+"p1/start":"65536",block+"p1/size":"131072",block+"p2/start":"262144",block+"p2/size":"1048576",
+                "dev/mmcblk3":sector()+bytes(512),"proc/cmdline":"root=PARTUUID=1234abcd-02 rw rootwait extra=PRIVATE",
+            }
+            for k,v in setup.items():
+                write(k,v)
+            self.assertEqual(gpt.tf_identity(root),dict(medium="TF",device="mmcblk3p2",partuuid="1234abcd-02",
+                                                      kernel="7.3.9",version="R76S-V2.0.0"))
+            for k,v in [(block+"/device/type","MMC"),(block+"p2/dev","179:2"),(block+"p2/size","1000"),
+                        ("proc/self/mountinfo",mount*2),("proc/self/mountinfo",mount.replace("ro,","rw,")),
+                        ("sys/dev/block/179:98/uevent","DEVNAME=mmcblk3p8"),("proc/sys/kernel/osrelease","6.12.112"),
+                        ("proc/cmdline","root=PARTUUID=1234abcd-01"),("dev/mmcblk3",sector()+b"EFI PART"),
+                        ("etc/openwrt_release","DISTRIB_REVISION='other'"),("usr/share/r76s/openwrt-v2","legacy")]:
+                write(k,v)
+                with self.subTest(k=k),self.assertRaises(ValueError):
+                    gpt.tf_identity(root)
+                write(k,setup[k])

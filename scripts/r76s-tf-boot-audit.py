@@ -76,6 +76,7 @@ def require(condition: bool, message: str) -> None:
 
 
 def main() -> int:
+    from r76s_boot_script import checked_script
     parser = argparse.ArgumentParser()
     parser.add_argument("--image", type=Path, required=True)
     parser.add_argument("--source-root", type=Path, required=True)
@@ -92,6 +93,7 @@ def main() -> int:
     version = metadata.get("version", {})
     require(version.get("version") == EXPECTED_VERSION, "metadata OpenWrt version mismatch")
     require(version.get("target") == EXPECTED_TARGET, "metadata target mismatch")
+    require(version.get("revision") == "R76S-V2.0.0", "metadata revision mismatch")
     require(version.get("board") == EXPECTED_BOARD, "metadata board mismatch")
     require(raw[510:512] == b"\x55\xaa", "MBR signature is missing")
     require(raw[440:444] == b"OWRT", "OpenWrt MBR disk signature is missing")
@@ -139,6 +141,7 @@ def main() -> int:
     require("UBOOT_DEVICE_NAME := generic-rk3576" in recipe_text, "RK3576 U-Boot profile is missing")
     require('compatible = "friendlyarm,nanopi-r76s", "rockchip,rk3576"' in dts_text, "R76S DTS compatible is missing")
 
+    require("mmc0 = &sdhci;" in dts_text and "mmc1 = &sdmmc;" in dts_text, "DTS MMC aliases differ")
     with tempfile.TemporaryDirectory(prefix="r76s-tf-audit-") as temp_name:
         temp = Path(temp_name)
         kernel = temp / "kernel-partition.bin"
@@ -149,6 +152,10 @@ def main() -> int:
         raw_image.write_bytes(raw)
         copy_range(raw_image, kernel, kernel_offset, kernel_size)
         copy_range(raw_image, rootfs, root_offset, root_size)
+        script = temp/"boot.scr"
+        subprocess.run(["debugfs","-R","dump /boot.scr "+str(script),str(kernel)],check=True)
+        require(checked_script(script.read_bytes()) == bootscript.read_bytes(), "TF boot.scr source differs")
+        script_hash = sha256(script)
         squashfs = subprocess.run(
             ["unsquashfs", "-s", str(rootfs)], capture_output=True, text=True, check=True
         ).stdout
@@ -170,6 +177,8 @@ def main() -> int:
     shutil.copy2(image, tf_image)
     require(sha256(image) == sha256(tf_image), "TF artifact is not byte-identical to audited source image")
 
+    raw_digest = hashlib.sha256(raw).hexdigest()
+    (output_dir/"TF-RAW.sha256").write_text(f"{raw_digest}  {tf_image.stem}\n")
     audit = output_dir / "TF-BOOT-AUDIT.md"
     audit.write_text(
         "\n".join(
@@ -180,6 +189,8 @@ def main() -> int:
                 "- Source image: byte-identical copy of the cloud-built R76S sysupgrade disk image",
                 f"- Source SHA256: `{sha256(image)}`",
                 f"- TF artifact SHA256: `{sha256(tf_image)}`",
+                f"- Raw image SHA256: {raw_digest}",
+                f"- Verified boot.scr SHA256: {script_hash}",
                 f"- Raw image bytes: {len(raw)}",
                 f"- Kernel partition: offset={kernel_offset}, bytes={kernel_size}",
                 f"- Rootfs partition: offset={root_offset}, bytes={root_size}",

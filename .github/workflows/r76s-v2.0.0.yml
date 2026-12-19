@@ -165,7 +165,7 @@ jobs:
           sh -n feeds/r76s-core/files/usr/libexec/r76s/r76s-ota-check
           node --check feeds/luci-app-r76s-status/files/htdocs/luci-static/resources/r76s/home.js
           node scripts/test_r76s_home.js
-          python3 -m unittest scripts.test_r76s_kernel scripts.test_r76s_migration scripts.test_r76s_ota_layout scripts.test_r76s_rescue_kernel
+          python3 -m unittest scripts.test_r76s_boot_script scripts.test_r76s_kernel scripts.test_r76s_migration scripts.test_r76s_ota_layout scripts.test_r76s_rescue_kernel
           python3 -c 'from scripts.test_r76s_kernel import KernelTests; KernelTests().roundtrip("ext4")'
           python3 build/v2/preflight.py --repo . | tee -a "$RUNNER_TEMP/source-validation/source-validation.md"
           python3 - <<'PY'
@@ -430,6 +430,10 @@ jobs:
           cp "$GITHUB_WORKSPACE/config/R76S-V2.config" .config
           printf 'CONFIG_CCACHE_DIR="%s"\n' "$CCACHE_DIR" >> .config
           make defconfig 2>&1 | tee "$RUNNER_TEMP/defconfig.log"
+          grep -Fx 'CONFIG_IMAGEOPT=y' .config
+          grep -Fx 'CONFIG_VERSIONOPT=y' .config
+          grep -Fx 'CONFIG_VERSION_NUMBER="25.12.6"' .config
+          grep -Fx 'CONFIG_VERSION_CODE="R76S-V2.0.0"' .config
           if grep -F 'recursive dependency detected' "$RUNNER_TEMP/defconfig.log"; then exit 1; fi
           grep -Fx 'CONFIG_PACKAGE_luci-app-r76s-updater=y' .config
           grep -Fx 'CONFIG_PACKAGE_python3=y' .config
@@ -524,7 +528,7 @@ jobs:
       - name: Install TF image inspection tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends python3 squashfs-tools file
+          sudo apt-get install -y --no-install-recommends python3 squashfs-tools e2fsprogs file
 
       - name: Fetch locked OpenWrt source for image provenance audit
         run: |
@@ -546,6 +550,7 @@ jobs:
           RELEASE=$(find "$RUNNER_TEMP/cloud-build" -name BuildInfo.json -printf '%h\n' | head -1)
           IMAGE=$(find "$RELEASE" -maxdepth 1 -type f -name '*friendlyarm_nanopi-r76s-squashfs-sysupgrade.img.gz' -print -quit)
           test -n "$RELEASE" -a -s "$IMAGE"
+          (cd "$RELEASE" && sha256sum -c SHA256SUMS)
           TF_OUT="$RUNNER_TEMP/tf-boot-test"
           mkdir -p "$TF_OUT"
           python3 scripts/r76s-tf-boot-audit.py \
@@ -569,13 +574,19 @@ jobs:
           image = Path(os.environ['IMAGE'])
           out = Path(os.environ['TF_OUT'])
           info = json.loads((release / 'BuildInfo.json').read_text())
+          if info['source_run'] != int(os.environ['GITHUB_RUN_ID']) or info['source_commit'] != os.environ['GITHUB_SHA']:
+              raise SystemExit('TF source run or commit mismatch')
           tf_image = out / 'openwrt-rockchip-armv8-friendlyarm_nanopi-r76s-squashfs-tf-boot-test.img.gz'
+          raw_sha, raw_name = (out/'TF-RAW.sha256').read_text().split()
+          if raw_name != tf_image.stem or sha(image) != sha(tf_image):
+              raise SystemExit('TF image identity mismatch')
           info.update({
               'artifact_kind': 'R76S-V2.0.0-TF-BOOT-TEST',
               'source_image': image.name,
               'source_image_sha256': sha(image),
               'tf_image': tf_image.name,
               'tf_image_sha256': sha(tf_image),
+              'tf_raw_sha256': raw_sha,
               'hardware_boot_tested': 'NOT TESTED',
               'emmc_write_performed': False,
               'spi_write_performed': False,

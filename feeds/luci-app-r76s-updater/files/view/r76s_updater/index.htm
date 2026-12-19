@@ -256,6 +256,13 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
         </tr>
 
         <tr class="tr">
+          <th scope="row" class="td">TF 启动核对</th>
+          <td class="td">
+            <button class="cbi-button" type="button" id="r76s-tf-check">只读核对根分区</button>
+            <p id="r76s-tf-result" role="status">仅用于隔离测试，核对过程不写入磁盘。</p>
+          </td>
+        </tr>
+        <tr class="tr">
           <th scope="row" class="td">升级方式</th>
           <td class="td r76s-mode">
             保留用户配置 + 增量补齐新版本内容
@@ -932,6 +939,16 @@ local api_base = dsp.build_url("admin", "system", "r76s_updater", "api")
         startPolling();
       }
     );
+  };
+
+  byId('r76s-tf-check').onclick = function() {
+    var button = this, result = byId('r76s-tf-result');
+    button.disabled = true;
+    result.textContent = '正在核对…';
+    request('tf_identity', 'POST', function(data) {
+      button.disabled = false;
+      result.textContent = data && data.message || '核对失败，请停止测试。';
+    });
   };
 
   byId('r76s-upload').onsubmit = function(event) {

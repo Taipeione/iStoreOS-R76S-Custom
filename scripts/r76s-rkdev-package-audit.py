@@ -11,6 +11,10 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+import sys
+
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from r76s_boot_script import checked_script
 
 
 EXPECTED_LBAS = {
@@ -91,7 +95,7 @@ def main() -> int:
         fit = Path(tmp) / "kernel.img"
         if not script.is_file() or not fit.is_file():
             raise SystemExit("boot.img missing boot.scr or kernel.img")
-        script_text = script.read_bytes()[64:].decode("ascii", "ignore")
+        script_text = checked_script(script.read_bytes(),gpt=True).decode("ascii")
         if "${devnum}:8 uuid" not in script_text or "${devnum}:6 ${kernel_addr_r} kernel.img" not in script_text:
             raise SystemExit("boot.scr does not use GPT p8 rootfs / p6 boot")
         for marker in (b"ARM64 OpenWrt FIT", b"friendlyarm,nanopi-r76s", b"Linux-7.3.9"):

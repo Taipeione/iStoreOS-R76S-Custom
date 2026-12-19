@@ -133,6 +133,11 @@ class KernelTests(unittest.TestCase):
             shutil.copytree(path.parents[1]/"files", repo/"files")
             shutil.copytree(repo/"files", root)
             self.assertTrue((root/"lib/upgrade/keep.d/r76s-ota").is_file())
+            (root/"usr/lib").mkdir(parents=True,exist_ok=True)
+            (root/"etc/os-release").symlink_to("../usr/lib/os-release")
+            (root/"usr/lib/os-release").write_text('BUILD_ID="R76S-V2.0.0"')
+            (root/"etc/openwrt_release").write_text(
+                "DISTRIB_REVISION='R76S-V2.0.0'\nDISTRIB_TARGET='rockchip/armv8'\nDISTRIB_RELEASE='25.12.6'\n")
             shadow=root/"etc/shadow"
             shadow.write_bytes(b"root:!:0:0:99999:7:::\n")
             shadow.chmod(0o600)
@@ -150,6 +155,17 @@ class KernelTests(unittest.TestCase):
             tree = Path(tmp)/"out"
             audit.unpack_root(fs,image,tree)
             self.assertEqual(audit.check_login(tree,None),"local_locked")
+            meta={"version":{"version":"25.12.6","target":"rockchip/armv8",
+                             "revision":"R76S-V2.0.0","board":"friendlyarm_nanopi-r76s"}}
+            self.assertEqual(audit.check_identity(tree,meta),"R76S-V2.0.0")
+            meta["version"]["revision"]="r33311-981c978eff"
+            with self.assertRaisesRegex(ValueError,"fwtool"):
+                audit.check_identity(tree,meta)
+            meta["version"]["revision"]="R76S-V2.0.0"
+            with (tree/"etc/openwrt_release").open("a") as f:
+                f.write("DISTRIB_REVISION='r33311-981c978eff'\n")
+            with self.assertRaisesRegex(ValueError,"rootfs"):
+                audit.check_identity(tree,meta)
             self.assertEqual(audit.check_overlay(tree,repo),audit.check_overlay(root,repo))
             (tree/"lib/upgrade/keep.d/r76s-ota").write_text("/etc/config/r76s")
             with self.assertRaisesRegex(ValueError,"modified overlay"):

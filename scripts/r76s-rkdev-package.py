@@ -17,9 +17,12 @@ import shutil
 import struct
 import subprocess
 import tempfile
-import time
+import sys
 import zlib
 from pathlib import Path
+
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from r76s_boot_script import retarget as legacy_script
 
 
 SECTOR = 512
@@ -97,35 +100,6 @@ def extract_openwrt_inputs(image: Path, kernel: Path, boot_script: Path, rootfs:
             raise ValueError("OpenWrt p1 does not contain kernel.img and boot.scr")
         shutil.copy2(found_kernel, kernel)
         shutil.copy2(found_script, boot_script)
-
-
-def legacy_script(payload: bytes) -> bytes:
-    """Create a U-Boot legacy script image without invoking mkimage."""
-    magic, _hcrc, timestamp, _size, load, entry, _dcrc, os_id, arch, image_type, comp, name = (
-        struct.unpack(">7I4B32s", payload[:64])
-    )
-    if magic != 0x27051956 or image_type != 6:
-        raise ValueError("boot.scr is not a U-Boot legacy script image")
-    data = payload[64:]
-    # The source image may contain a 4-byte mkimage bookkeeping prefix before
-    # the shell text.  Keep only the actual script starting at the first command.
-    marker = data.find(b"part uuid ")
-    if marker < 0:
-        raise ValueError("boot.scr has no part uuid command")
-    source = data[marker:].rstrip(b"\0")
-    text = source.decode("ascii")
-    text = text.replace("${devnum}:2 uuid", "${devnum}:8 uuid")
-    text = text.replace("${devnum}:1 ${kernel_addr_r} kernel.img",
-                        "${devnum}:6 ${kernel_addr_r} kernel.img")
-    text += "\n"
-    data = text.encode("ascii")
-    dcrc = zlib.crc32(data) & 0xffffffff
-    header = struct.pack(">7I4B32s", magic, 0, timestamp or int(time.time()), len(data),
-                         load, entry, dcrc, os_id, arch, image_type, comp, name)
-    hcrc = zlib.crc32(header) & 0xffffffff
-    header = struct.pack(">7I4B32s", magic, hcrc, timestamp or int(time.time()), len(data),
-                         load, entry, dcrc, os_id, arch, image_type, comp, name)
-    return header + data
 
 
 def make_ext2_image(path: Path, size_mib: int, label: str, files: dict[str, Path]) -> None:

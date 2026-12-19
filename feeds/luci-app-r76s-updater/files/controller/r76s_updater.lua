@@ -26,6 +26,7 @@ function index()
     entry({"admin", "system", "r76s_updater", "api", "status"}, call("api_status")).leaf = true
     entry({"admin", "system", "r76s_updater", "api", "check"}, post("api_check")).leaf = true
     entry({"admin", "system", "r76s_updater", "api", "download"}, post("api_download")).leaf = true
+    entry({"admin", "system", "r76s_updater", "api", "tf_identity"}, post("api_tf_identity")).leaf = true
     entry({"admin", "system", "r76s_updater", "api", "upload"}, post("api_upload")).leaf = true
     entry({"admin", "system", "r76s_updater", "api", "verify"}, post("api_verify")).leaf = true
     entry({"admin", "system", "r76s_updater", "api", "install"}, post("api_install")).leaf = true
@@ -530,6 +531,26 @@ local function authorized()
        http.formvalue("token")==ctx.authtoken then return true end
     http.status(403,"Forbidden")
     return false
+end
+
+function api_tf_identity()
+    if not authorized() then return end
+    http.header("Cache-Control", "private, no-store")
+    local boot=boot_info()
+    if boot.medium~="TF" then
+        json_reply({ok=false,message="当前系统未识别到 TF 根分区，请停止测试。"})
+        return
+    end
+    local rc,out=run_with_rc("/usr/libexec/r76s/gpt.py tf-identity 2>/dev/null")
+    local info=rc==0 and jsonc.parse(out)
+    if type(info)~="table" or info.medium~="TF" or info.device~=boot.device.."p2" or
+       boot.rom~="/dev/"..info.device or type(info.partuuid)~="string" then
+        json_reply({ok=false,message="无法核对 TF 分区、系统版本或 PARTUUID，请停止测试。"})
+        return
+    end
+    json_reply({ok=true,message="当前只读根分区来自 TF 卡 · "..info.device..
+        " · PARTUUID="..info.partuuid.." · "..info.version.." · Linux "..info.kernel..
+        "。此结果不能确认引导程序来源或断电恢复能力。"})
 end
 
 function api_upload()

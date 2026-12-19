@@ -29,6 +29,10 @@ def main() -> int:
     check("UART-free recovery is not overstated", "not claimed until tested" in g)
     check("production eMMC/SPI writes are prohibited", "does not authorize automatic eMMC flashing" in g and "SPI writes" in g)
     check("hardware test plan separates physical testing", "physical TF-device checks" in t and "production eMMC" in t)
+    tf = (root/"docs/R76S-V2.0.0-TF-BOOT-TESTPLAN.md").read_text()
+    check("TF plan identifies the live root without UART and retains hardware boundary",
+          all(t in tf for t in ("不需要 UART", "只读核对根分区", "PARTUUID", "192.168.100.1/24",
+                                 "Linux 7.3.9", "HARDWARE BOOT TESTED: NOT TESTED", "TF-RAW.sha256")))
     kernel = (root/"recovery/kernel.sh").read_text()
     pack = (root/"recovery/pack.sh").read_text()
     init = (root/"recovery/init").read_text()

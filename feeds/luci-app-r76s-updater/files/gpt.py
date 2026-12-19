@@ -2,6 +2,7 @@
 """Read-only live preflight. Offline writer lives exclusively in the test suite."""
 import hashlib
 import json
+import re
 import struct
 import subprocess
 import sys
@@ -201,6 +202,45 @@ def check_ota_disk(disk, device, cmdline, resolved):
     check_boot_identity(disk.name,signature,cmdline,resolved)
 
 
+def tf_identity(root):
+    """Identify the mounted read-only root. This cannot identify the SPL source."""
+    def text(name):
+        return (root/name).read_text().strip()
+
+    compat = (root/"proc/device-tree/compatible").read_bytes().split(b"\0")
+    check(BOARD.encode() in compat and b"rockchip,rk3576" in compat, "board")
+    check(text("usr/share/r76s/openwrt-v2")=="taipeione.r76s.openwrt.v2", "project")
+    version = "R76S-V2.0.0"
+    kernel = text("proc/sys/kernel/osrelease")
+    release = text("etc/openwrt_release").splitlines()
+    for field,value in (("REVISION",version),("RELEASE","25.12.6"),("TARGET","rockchip/armv8")):
+        check([s for s in release if s.startswith("DISTRIB_"+field+"=")] ==
+              [f"DISTRIB_{field}='{value}'"], "version")
+    check(kernel=="7.3.9", "kernel")
+    mounts = [s.split() for s in text("proc/self/mountinfo").splitlines() if " - squashfs " in s]
+    roots = [m for m in mounts if len(m)>5 and m[4] in ("/rom","/")]
+    check(len(roots)==1 and roots[0][3]=="/" and "ro" in roots[0][5].split(","), "mount")
+    dev = roots[0][2]
+    check(re.fullmatch(r"[0-9]+:[0-9]+",dev), "device")
+    names = re.findall(r"^DEVNAME=(mmcblk[0-9]+)p2$", text("sys/dev/block/"+dev+"/uevent"), re.M)
+    check(len(names)==1, "partition")
+    name = names[0]
+    disk = root/"sys/class/block"/name
+    check(text(disk/"device/type")=="SD", "not_tf")
+    check(text(disk/"queue/logical_block_size")=="512", "sector")
+    check(text(disk.parent/(name+"p2")/"dev")==dev, "binding")
+    check(int(text(disk/"size"))>=IMAGE_SIZE//512, "capacity")
+    for i,(_,_,start,size) in enumerate(MBR_V2,1):
+        part = disk.parent/(name+"p"+str(i))
+        check((int(text(part/"start")),int(text(part/"size")))==(start,size), "geometry")
+    with (root/"dev"/name).open("rb") as device:
+        partuuid = mbr_v2(device.read(512))
+        check(device.read(8)!=b"EFI PART", "gpt")
+    roots = [v.lower() for v in text("proc/cmdline").split() if v.startswith("root=")]
+    check(roots==["root=partuuid="+partuuid], "partuuid")
+    return dict(medium="TF",device=name+"p2",partuuid=partuuid,kernel=kernel,version=version)
+
+
 def openwrt_devices():
     # Ask the exact read-only resolver also used by Rockchip platform_do_upgrade.
     resolver = """. /lib/functions.sh && . /lib/upgrade/common.sh &&
@@ -235,12 +275,13 @@ def live(ota=False):
 
 if __name__=="__main__":
     try:
-        if sys.argv[1:]==["postboot"]:
+        if sys.argv[1:]==["tf-identity"]:
+            print(json.dumps(tf_identity(Path("/"))))
+        elif sys.argv[1:]==["postboot"]:
             live(ota=True)
         elif len(sys.argv) in (2,3) and sys.argv[1]=="ota":
             image=Path(sys.argv[2] if len(sys.argv)==3 else "/tmp/firmware.img")
             if image!=Path("/tmp/firmware.img"):
-                import re
                 check(re.fullmatch(r"/tmp/r76s-upload\.[A-Za-z0-9]{8}/image",str(image)) and
                       image.resolve()==image and image.is_file(), "upload path")
             with image.open("rb") as file:
