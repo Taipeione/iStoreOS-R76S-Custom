@@ -44,3 +44,13 @@ HARDWARE BOOT TESTED: NOT TESTED
 - 同轮后续开发已将 Docker Compose 纳入配置，干净镜像禁用 dockerd 自启动。启动保护默认只允许可执行、可写、可用空间至少 1 GiB 的独立 ext4 或已挂载 Btrfs 数据分区。升级保留 Docker 设置，容器数据目录不纳入系统配置包。容器卷须另行备份。相关固件行为待云编译及实机验证。
 
 HARDWARE BOOT TESTED: NOT TESTED
+
+## R76S-V2.0.0 · 第 47 轮 · 2026-12-19 UTC
+
+[Run 50553666502](https://github.com/Taipeione/iStoreOS-R76S-Custom/actions/runs/50553666502) 对应 `9688f285d57e7354b6c4d06ce7ef6575007af763`。已下载整轮日志并通过 ZIP 完整性检查。八个前置作业成功。[主作业 155989030733](https://github.com/Taipeione/iStoreOS-R76S-Custom/actions/runs/50553666502/job/155989030733) 在 23:32:21 UTC 首次失败。生成的配置缺失 luci-app-store、luci-app-quickstart 和 luci-i18n-quickstart-zh-cn。插件审计已阻止继续构建。尚未运行 libatm 和 PPPoE 编译检查。
+
+- 用锁定的十个 feed 和移植后的 OpenWrt 64900e75 在无网络 Linux 容器复现三个缺失项。生成的 Kconfig 中 iStore 通过 GNU tar 继承了 `depends on !(PACKAGE_TAR_XZ) || PACKAGE_xz-utils`。TAR_XZ 默认开启，父项 xz-utils 未选中，随后依赖商店的 QuickStart 界面和中文包一并消失。
+- 增加 xz-utils。重新运行 make defconfig 后启用的 CONFIG_PACKAGE 选项从 451 增至 465，没有移除原有选项。连续两次解析结果相同，86 项基线检查通过。新审计同时要求商店、QuickStart 及依赖包完整入镜，单独验证 TAR_XZ 开关。上述配置结果不代表 APK 编译、安装或设备启动成功。
+- [独立 RAM 恢复内核作业 155988900350](https://github.com/Taipeione/iStoreOS-R76S-Custom/actions/runs/50553666502/job/155988900350) 产出 16,195,592 字节的 ARM64 Image。下载后复核两个 SHA256、内嵌配置和存储隔离检查通过。Image SHA256 为 `4af3fa414c540306c04e44770ac0ad67e2a0f14ca2942055bcf681d267161f2b`。未完成恢复 FIT 和完整固件交付。
+
+HARDWARE BOOT TESTED: NOT TESTED

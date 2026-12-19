@@ -10,6 +10,8 @@ PROVIDERS = {"wget": "wget-ssl", "nftables": "nftables-json",
              "opkg": "apk-mbedtls", "luci-app-ota": "luci-app-r76s-updater"}
 NFT = ["nftables-json", "kmod-nft-socket", "kmod-nft-tproxy", "kmod-nft-nat",
        "kmod-nf-reject", "kmod-nf-reject6"]
+STORE_REQUIRED = {"xz-utils", "xz", "tar", "taskd", "luci-lib-taskd", "luci-lib-xterm",
+                  "luci-app-store", "quickstart", "luci-app-quickstart", "luci-i18n-quickstart-zh-cn"}
 OPTIONS = {
     "luci-app-passwall_Nftables_Transparent_Proxy": ["luci-app-passwall", *NFT],
     "luci-app-passwall2_Nftables_Transparent_Proxy": ["luci-app-passwall2", *NFT],
@@ -35,12 +37,12 @@ def selected(config):
 
 def packages():
     requested = selected((ROOT / "config/R76S-V2.config").read_text())
-    return (requested - OPTIONS.keys()) | set().union(*mapping().values()) | {"python3"}
+    return (requested - OPTIONS.keys()) | set().union(*mapping().values()) | {"python3"} | STORE_REQUIRED
 
 
 def check_config(config):
     actual = selected(config)
-    missing = (packages() | OPTIONS.keys()) - actual
+    missing = (packages() | OPTIONS.keys() | {"TAR_XZ"}) - actual
     if missing:
         raise ValueError("missing after defconfig: " + ", ".join(sorted(missing)))
     if actual & {"opkg", "luci-app-ota"} or "CONFIG_USE_APK=y" not in config.splitlines():
@@ -141,6 +143,7 @@ if __name__ == "__main__":
     opts = args.parse_args()
     if opts.config:
         check_config(opts.config.read_text())
+        print("STORE_DEFCONFIG=PASS TAR_XZ=y", " ".join(sorted(STORE_REQUIRED)))
         print("PLUGIN_DEFCONFIG=PASS", len(mapping()))
     else:
         verify(opts.release)

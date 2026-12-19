@@ -61,6 +61,7 @@ def main() -> int:
         if "CONFIG_PACKAGE_opkg=y" in text:
             failures.append("legacy opkg is enabled")
         for item in (
+            "CONFIG_PACKAGE_xz-utils=y",
             "CONFIG_PACKAGE_luci-app-store=y",
             "CONFIG_PACKAGE_quickstart=y",
             "CONFIG_PACKAGE_luci-app-quickstart=y",

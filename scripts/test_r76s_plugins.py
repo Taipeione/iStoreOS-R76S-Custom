@@ -28,7 +28,13 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(len(audit.mapping()), 86)
         config = (audit.ROOT / "config/R76S-V2.config").read_text()
         config += "CONFIG_PACKAGE_python3=y\nCONFIG_PACKAGE_xray-core=y\nCONFIG_PACKAGE_sing-box=y\n"
+        for name in ("xz", "tar", "TAR_XZ", "taskd", "luci-lib-taskd", "luci-lib-xterm"):
+            config += f"CONFIG_PACKAGE_{name}=y\n"
         audit.check_config(config)
+        self.assertNotIn("TAR_XZ", self.names)
+        for name in audit.STORE_REQUIRED | {"TAR_XZ"}:
+            with self.subTest(store=name), self.assertRaisesRegex(ValueError, name):
+                audit.check_config(config.replace(f"CONFIG_PACKAGE_{name}=y", f"CONFIG_PACKAGE_{name}=m"))
         for name in ("quickstart", "wget-ssl", "luci-app-passwall2_Basic_Core_All",
                      "nftables-json", "luci-theme-argon", "sing-box", "luci-i18n-passwall-zh-cn"):
             with self.assertRaisesRegex(ValueError, "missing after defconfig"):
@@ -41,6 +47,7 @@ class PluginTests(unittest.TestCase):
         evidence = audit.compare(self.manifest, self.db)
         self.assertEqual(evidence["installed_count"], len(self.names))
         self.assertIn("wget-ssl", evidence["required_versions"])
+        self.assertTrue(audit.STORE_REQUIRED <= evidence["required_versions"].keys())
         for bad in (self.db.replace("V:1-r1", "V:2-r1", 1), self.db + self.db,
                     self.db.replace("P:quickstart\n", ""), self.db.replace("P:quickstart\n", "P:opkg\n")):
             with self.assertRaises(ValueError):
