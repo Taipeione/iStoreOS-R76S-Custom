@@ -191,9 +191,11 @@ def main() -> int:
     expected_image = args.expected_openwrt_sha256 or EXPECTED_OPENWRT_SHA256
     if actual_image != expected_image:
         raise SystemExit(f"OpenWrt image SHA256 mismatch: {actual_image} != {expected_image}")
-    source_info = {}
-    if args.source_build_info:
-        source_info = json.loads(args.source_build_info.resolve().read_text(encoding="utf-8"))
+    if not args.source_build_info:
+        raise SystemExit("BuildInfo is mandatory")
+    source_info = json.loads(args.source_build_info.resolve().read_text(encoding="utf-8"))
+    if source_info["kernel_release"] != "7.3.9" or source_info["project_id"] != "taipeione.r76s.openwrt.v2":
+        raise SystemExit("wrong kernel or project")
     for name in REQUIRED_TEMPLATE:
         if not (template / name).is_file():
             raise SystemExit(f"missing official template file: {name}")
@@ -285,12 +287,13 @@ def main() -> int:
             "artifact_kind": "R76S-V2.0.0-RKDEV-CANDIDATE",
             "status": "CANDIDATE_STATIC_ONLY",
             "repository": "Taipeione/iStoreOS-R76S-Custom",
-            "source_commit": source_info.get("source_commit", "3383d9f8a4398b0909bc3f83d1af2d72a3755a77"),
-            "openwrt_version": source_info.get("openwrt_version", "25.12.6"),
-            "openwrt_commit": source_info.get("openwrt_commit", "64900e756efa667774214f9c6b17c113222e01f7"),
-            "kernel_release": source_info.get("kernel_release", "7.3.9"),
-            "target": source_info.get("target", "rockchip/armv8"),
-            "device": source_info.get("device", "friendlyarm_nanopi-r76s"),
+            "project_id": source_info["project_id"],
+            "source_commit": source_info["source_commit"],
+            "openwrt_version": source_info["openwrt_version"],
+            "openwrt_commit": source_info["openwrt_commit"],
+            "kernel_release": source_info["kernel_release"],
+            "target": source_info["target"],
+            "device": source_info["device"],
             "soc": "RK3576",
             "template_zip_sha256": args.expected_template_sha256,
             "source_sysupgrade_sha256": actual_image,

@@ -19,7 +19,7 @@ func TestPair(t *testing.T) {
 	old := sizes
 	defer func() { sizes = old }()
 	sizes = map[string]int64{"boot.img": 8192, "rootfs.img": 8192}
-	for _, bad := range []string{"", "signature", "hash", "device", "lab", "fs", "missing"} {
+	for _, bad := range []string{"", "signature", "hash", "device", "project", "legacy", "lab", "fs", "missing"} {
 		t.Run("pair-"+bad, func(t *testing.T) {
 			var b bytes.Buffer
 			z := zip.NewWriter(&b)
@@ -51,7 +51,13 @@ func TestPair(t *testing.T) {
 					put(name, data)
 				}
 			}
-			m := map[string]any{"device": "friendlyarm,nanopi-r76s", "layout": "r76s-gpt-v1", "kernel": "6.12.112", "scope": "RECOVERY", "sha256": sums}
+			m := map[string]any{"project": "taipeione.r76s.openwrt.v2", "device": "friendlyarm,nanopi-r76s", "layout": "r76s-gpt-v1", "kernel": "7.3.9", "scope": "RECOVERY", "sha256": sums}
+			if bad == "project" {
+				m["project"] = "legacy"
+			}
+			if bad == "legacy" {
+				m["kernel"] = "6.12.112"
+			}
 			if bad == "device" {
 				m["device"] = "other"
 			}

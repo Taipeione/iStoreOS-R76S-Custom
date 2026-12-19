@@ -46,8 +46,8 @@ for flag in ("R8169","RD_GZIP","BLK_DEV_INITRD","CMDLINE_FORCE","PCIE_ROCKCHIP_D
     require("CONFIG_"+flag+"=y" in config, flag)
 for flag in ("MMC_BLOCK","MTD","SPI_SPIDEV","MODULES"):
     require("CONFIG_"+flag+"=y" not in config, flag)
-info = dict(version="R76S-V2.0.0", kernel="6.12.112", commit=os.environ["GITHUB_SHA"],
-            source_run=50319356446, kernel_run=os.environ["KERNEL_RUN"],
+info = dict(version="R76S-V2.0.0", kernel="7.3.9", commit=os.environ["GITHUB_SHA"],
+            source_run=int(os.environ["GITHUB_RUN_ID"]), kernel_run=os.environ["KERNEL_RUN"],
             bytes=len(fit), spare=(32<<20)-len(fit), images=images,
             sha256=hashlib.sha256(fit).hexdigest(), hardware="NOT TESTED",
             release_eligible=False, live_install=False, status="CANDIDATE_STATIC_ONLY")

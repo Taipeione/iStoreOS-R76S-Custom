@@ -9,7 +9,7 @@ hold() {
 "$bb" mount -t tmpfs -o size=600m,nosuid,nodev,noexec tmpfs /tmp || hold
 exec >/tmp/status 2>&1
 "$bb" grep -aq 'friendlyarm,nanopi-r76s' /proc/device-tree/compatible || hold
-[ -s /client.pem ] && [ -s /server.key ] && [ -s /server.pem ] || hold
+[ -s /ota-public.pem ] && [ -s /client.pem ] && [ -s /server.key ] && [ -s /server.pem ] || hold
 for n in $("$bb" seq 1 30); do
     [ -e /sys/class/net/eth0/device/driver ] && break
     "$bb" sleep 1

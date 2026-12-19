@@ -4,26 +4,27 @@ base=$PWD
 mkdir -p "$RUNNER_TEMP/kernel"
 cd "$RUNNER_TEMP/kernel"
 git clone -q --filter=blob:none --no-checkout https://github.com/openwrt/openwrt.git ow
-git -C ow sparse-checkout set scripts target/linux/generic target/linux/rockchip
+git -C ow sparse-checkout set include scripts target/linux/generic target/linux/rockchip
 git -C ow checkout -q --detach "$OPENWRT_COMMIT"
 test "$(git -C ow rev-parse HEAD)" = "$OPENWRT_COMMIT"
-url=https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.112.tar.xz
+url=https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.9.tar.xz
 curl --fail --location --retry 4 -O "$url"
-echo "164dc9d1f6c93c61a15e1f071c48379b467f2b17c469cce7223471968208ed03  linux-6.12.112.tar.xz" | sha256sum -c -
-tar -xf linux-6.12.112.tar.xz
-k=$PWD/linux-6.12.112
+echo "0b4e36affa68dcfe85fee4575e1760060fbf5d47b1794d63f9509c1a5dcc34ae  linux-7.3.9.tar.xz" | sha256sum -c -
+tar -xf linux-7.3.9.tar.xz
+k=$PWD/linux-7.3.9
 ow=$PWD/ow
+python3 "$base/build/v2/linux73.py" "$ow" --rescue
 g=$ow/target/linux/generic
 r=$ow/target/linux/rockchip
-for tree in "$g/files" "$g/files-6.12" "$r/files" "$r/files-6.12"; do
+for tree in "$g/files" "$g/files-7.3" "$r/files" "$r/files-7.3"; do
     if test -d "$tree"; then cp -a "$tree/." "$k/"; fi
 done
-for patches in "$g/backport-6.12" "$g/pending-6.12" "$g/hack-6.12" "$r/patches-6.12"; do
+for patches in "$g/pending-7.3" "$g/hack-7.3" "$r/patches-7.3"; do
     "$ow/scripts/patch-kernel.sh" "$k" "$patches"
 done
 cd "$k"
 export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
-"$ow/scripts/kconfig.pl" + "$g/config-6.12" "$r/armv8/config-6.12" > .config
+"$ow/scripts/kconfig.pl" + "$g/config-7.3" "$r/armv8/config-7.3" > .config
 scripts/config -e BLK_DEV_INITRD -e RD_GZIP -e DEVTMPFS -e TMPFS -e PROC_FS -e SYSFS \
     -e NET -e INET -e PCI -e NETDEVICES -e ETHERNET -e NET_VENDOR_REALTEK -e R8169 -e REALTEK_PHY \
     -e FW_LOADER -e BINFMT_ELF -e BINFMT_SCRIPT -e UNIX -e IKCONFIG -e IKCONFIG_PROC \
@@ -37,3 +38,4 @@ if grep -E '^CONFIG_(MMC_BLOCK|MTD|SPI_SPIDEV)=[ym]' .config; then exit 1; fi
 make -j"$(nproc)" Image
 cp arch/arm64/boot/Image "$base/recovery/Image"
 cp .config "$base/recovery/kernel.config"
+(cd "$base/recovery" && sha256sum Image kernel.config > KernelHashes)

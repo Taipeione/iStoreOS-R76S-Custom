@@ -23,7 +23,7 @@ def change(path, before, after):
     path.write_text(text.replace(before, after))
 
 
-def stage(ow):
+def stage(ow, rescue=False):
     rev = subprocess.check_output(['git','rev-parse','HEAD'], cwd=ow, text=True).strip()
     if rev != LOCK['openwrt']['commit']:
         raise ValueError('OpenWrt commit mismatch')
@@ -41,6 +41,8 @@ def stage(ow):
     change(ow/'include/netfilter.mk',
            '$(eval $(call nf_add,NFNETLINK,CONFIG_NETFILTER_NETLINK, $(P_XT)nfnetlink))',
            'KCONFIG_NFNETLINK:=CONFIG_NETFILTER_NETLINK=y')
+    if not rescue:
+        subprocess.run(['git', 'apply', str(ROOT/'build/v2/openwrt-linux73.patch')], cwd=ow, check=True)
     for key, numbers in PATCHES.items():
         dst = linux/(key+'-7.3')
         dst.mkdir()
@@ -56,4 +58,4 @@ def stage(ow):
 
 
 if __name__ == '__main__':
-    stage(Path(sys.argv[1]).resolve())
+    stage(Path(sys.argv[1]).resolve(), rescue=sys.argv[2:] == ["--rescue"])

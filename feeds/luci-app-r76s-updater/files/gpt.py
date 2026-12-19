@@ -69,7 +69,7 @@ def layout(f, sectors):
     return "GPT",ids
 
 
-def verify(package,key):
+def verify(package,key,scope="GPT_PREFLIGHT"):
     with zipfile.ZipFile(package) as z, TemporaryDirectory() as tmp:
         check(sorted(z.namelist())==sorted([*SIZES,"metadata","signature"]),"package contents")
         for n,size in {**SIZES,"signature":64,"metadata":4096}.items():
@@ -79,7 +79,8 @@ def verify(package,key):
         subprocess.run(["openssl","pkeyutl","-verify","-pubin","-inkey",str(Path(key).resolve()),
                         "-rawin","-in","metadata","-sigfile","signature"],cwd=tmp,check=True,stdout=subprocess.DEVNULL)
         info = json.loads(z.read("metadata"))
-        check(info["device"]==BOARD and info["layout"]=="r76s-gpt-v1" and info["kernel"]=="6.12.112","target mismatch")
+        check(info["device"]==BOARD and info["layout"]=="r76s-gpt-v1" and info["kernel"]=="7.3.9" and
+              info.get("project")=="taipeione.r76s.openwrt.v2" and info.get("scope")==scope,"target mismatch")
         for name,size in SIZES.items():
             check(z.getinfo(name).file_size==size,"payload size")
             with z.open(name) as stream:

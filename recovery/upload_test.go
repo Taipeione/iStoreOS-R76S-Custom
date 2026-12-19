@@ -17,7 +17,7 @@ import (
 	"testing"
 )
 
-// Only invoked after pack.sh has checked the immutable Run 38 source archive.
+// Only invoked after pack.sh has checked the same-run source archive.
 // Ephemeral test key, never copied to the initramfs or output directory.
 func TestFullUpload(t *testing.T) {
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
@@ -52,7 +52,7 @@ func TestFullUpload(t *testing.T) {
 		}
 		sums[name] = fmt.Sprintf("%x", h.Sum(nil))
 	}
-	meta, err := json.Marshal(map[string]any{"device": "friendlyarm,nanopi-r76s", "layout": "r76s-gpt-v1", "kernel": "6.12.112", "scope": "RECOVERY", "sha256": sums})
+	meta, err := json.Marshal(map[string]any{"project": "taipeione.r76s.openwrt.v2", "device": "friendlyarm,nanopi-r76s", "layout": "r76s-gpt-v1", "kernel": "7.3.9", "scope": "RECOVERY", "sha256": sums})
 	if err != nil {
 		t.Fatal(err)
 	}

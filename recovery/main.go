@@ -57,12 +57,12 @@ func valid(r io.ReaderAt, n int64, key ed25519.PublicKey) bool {
 		return false
 	}
 	var info struct {
-		Device, Layout, Kernel, Scope string
-		SHA256                        map[string]string
+		Device, Layout, Kernel, Scope, Project string
+		SHA256                                 map[string]string
 	}
 	d := json.NewDecoder(bytes.NewReader(m))
 	d.DisallowUnknownFields()
-	if d.Decode(&info) != nil || d.Decode(new(any)) != io.EOF || info.Device != "friendlyarm,nanopi-r76s" || info.Layout != "r76s-gpt-v1" || info.Kernel != "6.12.112" || info.Scope != "RECOVERY" || len(info.SHA256) != 2 {
+	if d.Decode(&info) != nil || d.Decode(new(any)) != io.EOF || info.Project != "taipeione.r76s.openwrt.v2" || info.Device != "friendlyarm,nanopi-r76s" || info.Layout != "r76s-gpt-v1" || info.Kernel != "7.3.9" || info.Scope != "RECOVERY" || len(info.SHA256) != 2 {
 		return false
 	}
 	for name, size := range sizes {

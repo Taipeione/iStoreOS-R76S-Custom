@@ -10,7 +10,7 @@ RELEASE_ELIGIBLE: NO
 FriendlyARM uboot-rockchip 52441a9e0669a4282dde60e807f4b95a150441e4 的
 arch/arm/mach-rockchip/fit.c 在非 Android A/B 的恢复模式查找 recovery。
 参数表 p7 容量 32 MiB。普通启动失败能否进入该模式尚无证据。
-复用 Run 38 的 DTB、musl、BusyBox 和 RTL8125 固件，启动时不加载 p6/p8。
+复用同一次构建中已校验的 DTB、musl、BusyBox 和 RTL8125 固件，启动时不加载 p6/p8。
 内核强制 rdinit=/init，不提供 MMC 块设备、MTD 或 spidev。
 未验证 ROM 到 FIT 的信任链、地址重定位及厂商固件的实际分支行为。
 
@@ -23,7 +23,7 @@ server.pem、server.key、client.pem 放入 initramfs 根目录再封装，不�
 缺少证书、证书不符、错误来源均不应接受上传。
 
 上传 ZIP 仅含 metadata、signature、boot.img、rootfs.img。metadata 是
-device=friendlyarm,nanopi-r76s、kernel=6.12.112、layout=r76s-gpt-v1、
+project=taipeione.r76s.openwrt.v2、device=friendlyarm,nanopi-r76s、kernel=7.3.9、layout=r76s-gpt-v1、
 scope=RECOVERY 及 sha256 文件映射的 JSON。使用项目 OTA 公钥验证原始
 JSON 字节的 Ed25519 签名。验签仅绑定两个载荷，不证明内核 ABI 或可启动性。
 保留和清空均只返回预检结果。/tmp/status 只在 RAM 内记录状态，断电即丢失。

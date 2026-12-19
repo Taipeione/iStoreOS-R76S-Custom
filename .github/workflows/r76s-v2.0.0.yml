@@ -55,7 +55,8 @@ env:
 
 jobs:
   rescue-kernel:
-    if: github.event_name == 'workflow_dispatch' && inputs.delivery == 'recovery'
+    needs: source-validation
+    if: always() && (needs.source-validation.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.delivery == 'recovery'))
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -77,12 +78,13 @@ jobs:
           path: |
             recovery/Image
             recovery/kernel.config
+            recovery/KernelHashes
   rescue-fit:
-    if: github.event_name == 'workflow_dispatch' && inputs.delivery == 'rescue-fit'
+    needs: [rescue-kernel, emmc-install-audit]
     runs-on: ubuntu-24.04
     permissions: {contents: read, actions: read}
     env:
-      KERNEL_RUN: '50469896653'
+      KERNEL_RUN: ${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -90,15 +92,11 @@ jobs:
         run: go test -v recovery/main.go recovery/main_test.go
       - uses: actions/download-artifact@v4
         with:
-          github-token: ${{ github.token }}
-          run-id: ${{ env.KERNEL_RUN }}
-          name: recovery-kernel-41
+          name: recovery-kernel-${{ github.run_number }}
           path: recovery
       - uses: actions/download-artifact@v4
         with:
-          github-token: ${{ github.token }}
-          run-id: '50319356446'
-          name: R76S-V2.0.0-candidate-38
+          name: R76S-V2.0.0-emmc-install-audit-${{ github.run_number }}
           path: input
       - name: Build and inspect RAM recovery FIT
         run: |
@@ -112,7 +110,7 @@ jobs:
           if-no-files-found: error
   source-validation:
     name: Source Validation
-    if: github.event_name != 'workflow_dispatch' || (inputs.candidate_only != true && inputs.delivery == 'build')
+    if: github.event_name != 'workflow_dispatch' || (inputs.candidate_only != true && (inputs.delivery == 'build' || inputs.delivery == 'rescue-fit'))
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
@@ -945,6 +943,9 @@ jobs:
           GPT_LAYOUT=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("PASS" if d["gates"]["template_layout_non_overlapping"] else "FAIL")' "$RUNNER_TEMP/audit/gpt-audit.json")
           OPENWRT_R76S=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("PASS" if d["gates"]["openwrt_is_r76s"] else "FAIL")' "$RUNNER_TEMP/audit/gpt-audit.json")
           BOOT_CONTRACT=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["status"])' "$RUNNER_TEMP/audit/gpt-audit.json")
+          test "$GPT_LAYOUT" = PASS
+          test "$OPENWRT_R76S" = PASS
+          test "$BOOT_CONTRACT" = BLOCKED
           cat > "$RUNNER_TEMP/audit/EMMC-INSTALL-AUDIT.md" <<'EOF'
           # eMMC Install Package Audit
 
@@ -995,6 +996,8 @@ jobs:
       - login-security-audit
       - recovery-audit
       - emmc-install-audit
+      - rescue-fit
+      - tf-boot-test-artifact
     if: >-
       always() && (
         (
@@ -1009,6 +1012,8 @@ jobs:
           needs.ota-compatibility-audit.result == 'success' &&
           needs.login-security-audit.result == 'success' &&
           needs.recovery-audit.result == 'success' &&
+          needs.rescue-fit.result == 'success' &&
+          needs.tf-boot-test-artifact.result == 'success' &&
           needs.emmc-install-audit.result == 'success'
         ) || (
           github.event_name == 'workflow_dispatch' &&
@@ -1102,9 +1107,10 @@ jobs:
           sys.path.insert(0,"feeds/luci-app-r76s-updater/files")
           import gpt
           pkg = Path("lab/R76S-V2.0.0-GPT-LAB.zip")
-          info = gpt.verify(pkg,Path("lab/LAB.pem"))
+          info = gpt.verify(pkg,Path("lab/LAB.pem"),scope="LAB_ONLY")
+          assert Path("config/ota-openwrt-v2.pem").is_file()
           try:
-              gpt.verify(pkg,Path("config/ota-public.pem"))
+              gpt.verify(pkg,Path("config/ota-openwrt-v2.pem"))
           except subprocess.CalledProcessError:
               pass
           else:
@@ -1153,7 +1159,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y squashfs-tools
           unsquashfs -cat rootfs.img usr/libexec/r76s/gpt.py | cmp - "$GITHUB_WORKSPACE/feeds/luci-app-r76s-updater/files/gpt.py"
-          unsquashfs -cat rootfs.img usr/share/r76s/ota-public.pem | cmp - "$GITHUB_WORKSPACE/config/ota-public.pem"
+          unsquashfs -cat rootfs.img usr/share/r76s/ota-public.pem | cmp - "$GITHUB_WORKSPACE/config/ota-openwrt-v2.pem"
           unsquashfs -cat rootfs.img etc/config/r76s_reboot | grep -F "option enabled '0'"
           unsquashfs -cat rootfs.img usr/lib/lua/luci/controller/r76s_updater.lua | grep -F 'function api_gpt()'
 

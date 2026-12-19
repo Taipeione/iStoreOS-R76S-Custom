@@ -1,0 +1,270 @@
+Package Linux 7.3 library modules including built-in ARM64 implementations.
+--- a/package/kernel/linux/modules/crypto.mk
++++ b/package/kernel/linux/modules/crypto.mk
+@@ -82,8 +82,8 @@
+   TITLE:=Support for BLAKE2b cryptographic hash function (RFC 7693)
+   DEPENDS:=+kmod-crypto-hash
+   KCONFIG:=CONFIG_CRYPTO_BLAKE2B
+-  FILES:=$(LINUX_DIR)/crypto/blake2b_generic.ko
+-  AUTOLOAD:=$(call AutoLoad,09,blake2b_generic)
++  FILES:=$(LINUX_DIR)/lib/crypto/libblake2b.ko $(LINUX_DIR)/crypto/blake2b.ko
++  AUTOLOAD:=$(call AutoLoad,09,libblake2b blake2b)
+   $(call AddDepends/crypto)
+ endef
+ 
+@@ -141,10 +141,10 @@
+ define KernelPackage/crypto-crc32
+   TITLE:=CRC32 CRC module
+   DEPENDS:=+kmod-crypto-hash
++  HIDDEN:=1
+   KCONFIG:=CONFIG_CRYPTO_CRC32
+-  HIDDEN:=1
+-  FILES:=$(LINUX_DIR)/crypto/crc32_generic.ko
+-  AUTOLOAD:=$(call AutoLoad,04,crc32_generic,1)
++  FILES:=$(LINUX_DIR)/crypto/crc32-cryptoapi.ko
++  AUTOLOAD:=$(call AutoLoad,04,crc32-cryptoapi,1)
+   $(call AddDepends/crypto)
+ endef
+ 
+@@ -155,8 +155,8 @@
+   TITLE:=CRC32c CRC module
+   DEPENDS:=+kmod-crypto-hash
+   KCONFIG:=CONFIG_CRYPTO_CRC32C
+-  FILES:=$(LINUX_DIR)/crypto/crc32c_generic.ko
+-  AUTOLOAD:=$(call AutoLoad,04,crc32c_generic,1)
++  FILES:=$(LINUX_DIR)/crypto/crc32c-cryptoapi.ko
++  AUTOLOAD:=$(call AutoLoad,04,crc32c-cryptoapi,1)
+   $(call AddDepends/crypto)
+ endef
+ 
+@@ -322,12 +322,10 @@
+ 
+ define KernelPackage/crypto-ghash
+   TITLE:=GHASH digest CryptoAPI module
+-  DEPENDS:=+kmod-crypto-gf128 +kmod-crypto-hash
+-  KCONFIG:= \
+-	CONFIG_CRYPTO_GHASH \
+-	CONFIG_CRYPTO_GHASH_ARM_CE
+-  FILES:=$(LINUX_DIR)/crypto/ghash-generic.ko
+-  AUTOLOAD:=$(call AutoLoad,09,ghash-generic)
++  DEPENDS:=+kmod-crypto-hash
++  KCONFIG:=CONFIG_CRYPTO_LIB_GF128HASH
++  FILES:=$(LINUX_DIR)/lib/crypto/libgf128hash.ko
++  AUTOLOAD:=$(call AutoLoad,09,libgf128hash)
+   $(call AddDepends/crypto)
+ endef
+ 
+@@ -583,10 +581,6 @@
+ 
+ KernelPackage/crypto-lib-chacha20/armeb=$(KernelPackage/crypto-lib-chacha20/arm)
+ 
+-define KernelPackage/crypto-lib-chacha20/aarch64
+-  KCONFIG+=CONFIG_CRYPTO_CHACHA20_NEON
+-  FILES+=$(LINUX_DIR)/arch/arm64/crypto/chacha-neon.ko
+-endef
+ 
+ define KernelPackage/crypto-lib-chacha20/mips32r2
+   KCONFIG+=CONFIG_CRYPTO_CHACHA_MIPS
+@@ -619,11 +613,10 @@
+ 
+ define KernelPackage/crypto-lib-curve25519
+   TITLE:=Curve25519 scalar multiplication library
++  HIDDEN:=1
+   KCONFIG:=CONFIG_CRYPTO_LIB_CURVE25519
+-  HIDDEN:=1
+-  FILES:= \
+-	$(LINUX_DIR)/lib/crypto/libcurve25519.ko \
+-	$(LINUX_DIR)/lib/crypto/libcurve25519-generic.ko
++  FILES:=$(LINUX_DIR)/lib/crypto/libcurve25519.ko
++  AUTOLOAD:=$(call AutoLoad,09,libcurve25519)
+   $(call AddDepends/crypto,+kmod-crypto-kpp)
+ endef
+ 
+@@ -674,10 +667,6 @@
+ 
+ KernelPackage/crypto-lib-poly1305/armeb=$(KernelPackage/crypto-lib-poly1305/arm)
+ 
+-define KernelPackage/crypto-lib-poly1305/aarch64
+-  KCONFIG+=CONFIG_CRYPTO_POLY1305_NEON
+-  FILES:=$(LINUX_DIR)/arch/arm64/crypto/poly1305-neon.ko
+-endef
+ 
+ define KernelPackage/crypto-lib-poly1305/mips
+   KCONFIG+=CONFIG_CRYPTO_POLY1305_MIPS
+@@ -959,16 +948,9 @@
+ define KernelPackage/crypto-sha1
+   TITLE:=SHA1 digest CryptoAPI module
+   DEPENDS:=+kmod-crypto-hash
+-  KCONFIG:= \
+-	CONFIG_CRYPTO_SHA1 \
+-	CONFIG_CRYPTO_SHA1_ARM \
+-	CONFIG_CRYPTO_SHA1_ARM_NEON \
+-	CONFIG_CRYPTO_SHA1_ARM64_CE \
+-	CONFIG_CRYPTO_SHA1_OCTEON \
+-	CONFIG_CRYPTO_SHA1_PPC_SPE \
+-	CONFIG_CRYPTO_SHA1_SSSE3
+-  FILES:=$(LINUX_DIR)/crypto/sha1_generic.ko
+-  AUTOLOAD:=$(call AutoLoad,09,sha1_generic)
++  KCONFIG:=CONFIG_CRYPTO_SHA1
++  FILES:=$(LINUX_DIR)/lib/crypto/libsha1.ko $(LINUX_DIR)/crypto/sha1.ko
++  AUTOLOAD:=$(call AutoLoad,09,libsha1 sha1)
+   $(call AddDepends/crypto)
+ endef
+ 
+@@ -983,10 +965,6 @@
+   AUTOLOAD+=$(call AutoLoad,09,sha1-arm-neon)
+ endef
+ 
+-define KernelPackage/crypto-sha1/aarch64-ce
+-  FILES+=$(LINUX_DIR)/arch/arm64/crypto/sha1-ce.ko
+-  AUTOLOAD+=$(call AutoLoad,09,sha1-ce)
+-endef
+ 
+ KernelPackage/crypto-sha1/imx/cortexa7=$(KernelPackage/crypto-sha1/arm-neon)
+ KernelPackage/crypto-sha1/imx/cortexa9=$(KernelPackage/crypto-sha1/arm-neon)
+@@ -997,7 +975,6 @@
+ KernelPackage/crypto-sha1/mvebu/cortexa53=$(KernelPackage/crypto-sha1/aarch64-ce)
+ KernelPackage/crypto-sha1/mvebu/cortexa72=$(KernelPackage/crypto-sha1/aarch64-ce)
+ KernelPackage/crypto-sha1/qualcommax=$(KernelPackage/crypto-sha1/aarch64-ce)
+-KernelPackage/crypto-sha1/rockchip/armv8=$(KernelPackage/crypto-sha1/aarch64-ce)
+ 
+ define KernelPackage/crypto-sha1/octeon
+   FILES+=$(LINUX_DIR)/arch/mips/cavium-octeon/crypto/octeon-sha1.ko
+@@ -1029,9 +1006,9 @@
+ define KernelPackage/crypto-sha3
+   TITLE:=SHA3 digest CryptoAPI module
+   DEPENDS:=+kmod-crypto-hash
+-  KCONFIG:= CONFIG_CRYPTO_SHA3
+-  FILES:=$(LINUX_DIR)/crypto/sha3_generic.ko
+-  AUTOLOAD:=$(call AutoLoad,09,sha3_generic)
++  KCONFIG:=CONFIG_CRYPTO_SHA3
++  FILES:=$(LINUX_DIR)/lib/crypto/libsha3.ko $(LINUX_DIR)/crypto/sha3.ko
++  AUTOLOAD:=$(call AutoLoad,09,libsha3 sha3)
+   $(call AddDepends/crypto)
+ endef
+ 
+@@ -1041,30 +1018,13 @@
+ define KernelPackage/crypto-sha256
+   TITLE:=SHA224 SHA256 digest CryptoAPI module
+   DEPENDS:=+kmod-crypto-hash
+-  KCONFIG:= \
+-	CONFIG_CRYPTO_SHA256 \
+-	CONFIG_CRYPTO_SHA256_OCTEON \
+-	CONFIG_CRYPTO_SHA256_PPC_SPE \
+-	CONFIG_CRYPTO_SHA256_ARM64 \
+-	CONFIG_CRYPTO_SHA2_ARM64_CE \
+-	CONFIG_CRYPTO_SHA256_SSSE3
+-  FILES:= \
+-	$(LINUX_DIR)/crypto/sha256_generic.ko \
+-	$(LINUX_DIR)/lib/crypto/libsha256.ko
+-  AUTOLOAD:=$(call AutoLoad,09,sha256_generic)
+-  $(call AddDepends/crypto)
+-endef
+-
+-define KernelPackage/crypto-sha256/aarch64
+-  FILES+=$(LINUX_DIR)/arch/arm64/crypto/sha256-arm64.ko
+-  AUTOLOAD+=$(call AutoLoad,09,sha256-arm64)
+-endef
+-
+-define KernelPackage/crypto-sha256/aarch64-ce
+-  $(call KernelPackage/crypto-sha256/aarch64)
+-  FILES+=$(LINUX_DIR)/arch/arm64/crypto/sha2-ce.ko
+-  AUTOLOAD+=$(call AutoLoad,09,sha2-ce)
+-endef
++  KCONFIG:=CONFIG_CRYPTO_SHA256
++  FILES:=$(LINUX_DIR)/lib/crypto/libsha256.ko $(LINUX_DIR)/crypto/sha256.ko
++  AUTOLOAD:=$(call AutoLoad,09,libsha256 sha256)
++  $(call AddDepends/crypto)
++endef
++
++
+ 
+ define KernelPackage/crypto-sha256/octeon
+   FILES+=$(LINUX_DIR)/arch/mips/cavium-octeon/crypto/octeon-sha256.ko
+@@ -1088,7 +1048,6 @@
+ KernelPackage/crypto-sha256/mvebu/cortexa53=$(KernelPackage/crypto-sha256/aarch64-ce)
+ KernelPackage/crypto-sha256/mvebu/cortexa72=$(KernelPackage/crypto-sha256/aarch64-ce)
+ KernelPackage/crypto-sha256/qualcommax=$(KernelPackage/crypto-sha256/aarch64-ce)
+-KernelPackage/crypto-sha256/rockchip/armv8=$(KernelPackage/crypto-sha256/aarch64-ce)
+ 
+ ifdef KernelPackage/crypto-sha256/$(ARCH)
+   KernelPackage/crypto-sha256/$(CRYPTO_TARGET)=\
+@@ -1101,14 +1060,9 @@
+ define KernelPackage/crypto-sha512
+   TITLE:=SHA512 digest CryptoAPI module
+   DEPENDS:=+kmod-crypto-hash
+-  KCONFIG:= \
+-	CONFIG_CRYPTO_SHA512 \
+-	CONFIG_CRYPTO_SHA512_ARM \
+-	CONFIG_CRYPTO_SHA512_ARM64 \
+-	CONFIG_CRYPTO_SHA512_OCTEON \
+-	CONFIG_CRYPTO_SHA512_SSSE3
+-  FILES:=$(LINUX_DIR)/crypto/sha512_generic.ko
+-  AUTOLOAD:=$(call AutoLoad,09,sha512_generic)
++  KCONFIG:=CONFIG_CRYPTO_SHA512
++  FILES:=$(LINUX_DIR)/lib/crypto/libsha512.ko $(LINUX_DIR)/crypto/sha512.ko
++  AUTOLOAD:=$(call AutoLoad,09,libsha512 sha512)
+   $(call AddDepends/crypto)
+ endef
+ 
+@@ -1117,10 +1071,6 @@
+   AUTOLOAD+=$(call AutoLoad,09,sha512-arm)
+ endef
+ 
+-define KernelPackage/crypto-sha512/aarch64
+-  FILES+=$(LINUX_DIR)/arch/arm64/crypto/sha512-arm64.ko
+-  AUTOLOAD+=$(call AutoLoad,09,sha512-arm64)
+-endef
+ 
+ KernelPackage/crypto-sha512/imx/cortexa7=$(KernelPackage/crypto-sha512/arm)
+ KernelPackage/crypto-sha512/imx/cortexa9=$(KernelPackage/crypto-sha512/arm)
+--- a/package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c
++++ b/package/kernel/gpio-button-hotplug/src/gpio-button-hotplug.c
+@@ -26,7 +26,7 @@
+ #include <linux/interrupt.h>
+ #include <linux/platform_device.h>
+ #include <linux/of_irq.h>
+-#include <linux/gpio.h>
++#include <linux/gpio/legacy.h>
+ #include <linux/gpio_keys.h>
+ #include <linux/gpio/consumer.h>
+ 
+@@ -514,9 +514,7 @@
+ 			if (IS_ERR(bdata->gpiod)) {
+ 				/* or the legacy (button->gpio is good) way? */
+ 				error = devm_gpio_request_one(dev,
+-					button->gpio, GPIOF_IN | (
+-					button->active_low ? GPIOF_ACTIVE_LOW :
+-					0), desc);
++					button->gpio, GPIOF_IN, desc);
+ 				if (error) {
+ 					dev_err_probe(dev, error,
+ 						      "unable to claim gpio %d",
+@@ -525,6 +523,9 @@
+ 				}
+ 
+ 				bdata->gpiod = gpio_to_desc(button->gpio);
++				if (bdata->gpiod && !!button->active_low !=
++				    !!gpiod_is_active_low(bdata->gpiod))
++					gpiod_toggle_active_low(bdata->gpiod);
+ 			}
+ 		} else {
+ 			/* Device-tree */
+@@ -681,7 +682,7 @@
+ 
+ static struct platform_driver gpio_keys_driver = {
+ 	.probe	= gpio_keys_probe,
+-	.remove_new = gpio_keys_remove,
++	.remove = gpio_keys_remove,
+ 	.driver	= {
+ 		.name	= "gpio-keys",
+ 		.of_match_table = of_match_ptr(gpio_keys_of_match),
+@@ -690,7 +691,7 @@
+ 
+ static struct platform_driver gpio_keys_polled_driver = {
+ 	.probe	= gpio_keys_polled_probe,
+-	.remove_new = gpio_keys_remove,
++	.remove = gpio_keys_remove,
+ 	.driver	= {
+ 		.name	= "gpio-keys-polled",
+ 		.of_match_table = of_match_ptr(gpio_keys_polled_of_match),

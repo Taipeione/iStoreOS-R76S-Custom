@@ -51,7 +51,7 @@ def bundle(src,out):
             subprocess.run(["openssl",*args],check=True)
         ssl("genpkey","-algorithm","ED25519","-out",key)
         ssl("pkey","-in",key,"-pubout","-out",out/"LAB.pem")
-        info = dict(device=gpt.BOARD,layout="r76s-gpt-v1",kernel="6.12.112",sha256={},scope="LAB_ONLY")
+        info = dict(device=gpt.BOARD,layout="r76s-gpt-v1",kernel="7.3.9",project="taipeione.r76s.openwrt.v2",sha256={},scope="LAB_ONLY")
         for name,size in gpt.SIZES.items():
             with (src/name).open("rb") as f:
                 info["sha256"][name] = digest(f,0,size)
@@ -85,7 +85,7 @@ def overlay(tmp,files,length):
 def run(src,out):
     out.mkdir()
     pkg = bundle(src,out)
-    info = gpt.verify(pkg,out/"LAB.pem")
+    info = gpt.verify(pkg,out/"LAB.pem",scope="LAB_ONLY")
     offset = info["overlay_offset"]
     with tempfile.TemporaryDirectory() as t, tempfile.TemporaryFile() as f, tempfile.TemporaryFile() as rescue:
         gpt.check(stat.S_ISREG(os.fstat(f.fileno()).st_mode),"regular lab file only")

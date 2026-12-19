@@ -104,7 +104,7 @@ class DiskTests(unittest.TestCase):
             ssl("genpkey","-algorithm","ED25519","-out","private")
             ssl("pkey","-in","private","-pubout","-out","public")
             src = Path(os.environ.get("R76S_GPT_INPUT", ROOT/"outputs/verify33-inner"))
-            info = dict(device=gpt.BOARD,layout="r76s-gpt-v1",kernel="6.12.112",sha256={})
+            info = dict(device=gpt.BOARD,layout="r76s-gpt-v1",kernel="7.3.9",project="taipeione.r76s.openwrt.v2",scope="GPT_PREFLIGHT",sha256={})
             for name in gpt.SIZES:
                 with (src/name).open("rb") as f:
                     h=hashlib.sha256()
