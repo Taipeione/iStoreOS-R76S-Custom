@@ -24,6 +24,8 @@ cp "$REPO/config/feeds-v2.conf" feeds.conf.default
 ./scripts/feeds update -a
 python3 "$REPO/build/v2/feeds.py" "$PWD"
 ./scripts/feeds install -a
+python3 "$REPO/build/v2/istore.py" "$PWD"
+python3 "$REPO/build/v2/management.py" "$PWD"
 
 mkdir -p package/r76s files
 cp -a "$REPO/feeds/." package/r76s/
@@ -65,6 +67,7 @@ grep -Fx 'CONFIG_VERSIONOPT=y' .config
 grep -Fx 'CONFIG_VERSION_NUMBER="25.12.6"' .config
 grep -Fx 'CONFIG_VERSION_CODE="R76S-V2.0.0"' .config
 if grep -F "recursive dependency detected" "$BUILD/defconfig.log"; then exit 1; fi
+python3 "$REPO/scripts/r76s_plugin_audit.py" --config .config
 make -j"${R76S_JOBS:-$(nproc)}" V=s
 
 RELEASE="$BUILD/release/R76S-V2.0.0"

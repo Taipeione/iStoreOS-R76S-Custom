@@ -138,7 +138,7 @@ def unpack_root(fs, part, root):
     else:
         run(["e2fsck","-fn",part],check=True)
         root.mkdir()
-        for folder in ("lib","etc","usr/libexec","usr/share/r76s"):
+        for folder in ("lib","etc","bin","usr/sbin","usr/libexec","usr/share/r76s"):
             parent = (root/folder).parent
             parent.mkdir(exist_ok=True,parents=True)
             run(["debugfs","-R","rdump /"+folder+" "+str(parent),part],check=True)
@@ -170,6 +170,8 @@ def audit(ow, out, expected):
     disk_spec = spec_from_file_location("ota_disk",helper)
     disk = module_from_spec(disk_spec)
     disk_spec.loader.exec_module(disk)
+    import r76s_plugin_audit as plugins
+    plugins.check_config((ow / ".config").read_text())
     findings = {}
     for fs in ("squashfs", "ext4"):
         image, = out.glob("*nanopi-r76s-"+fs+"-sysupgrade.img.gz")
@@ -196,6 +198,7 @@ def audit(ow, out, expected):
             findings[fs] = dict(boot_start=a,root_start=c,root_size=d,modules=inspect_root(root,phy),
                                 fit_sha256=digest,realtek_phy=phy,login=check_login(root,expected),
                                 revision=check_identity(root,meta),
+                                plugins=plugins.check_image(root, manifest.read_text()),
                                 overlay=check_overlay(root, Path(__file__).resolve().parents[1]))
     need(findings["squashfs"] == findings["ext4"], "rootfs kernel/layout mismatch")
     feeds = {p.name:check_output(["git","rev-parse","HEAD"],cwd=p,text=True).strip()
@@ -204,8 +207,12 @@ def audit(ow, out, expected):
         if line.startswith("src-git "):
             _, name, ref = line.split()
             need(feeds[name] == ref.split("^")[1], "feed drift "+name)
+    plugin_report = plugins.report({fs: item["plugins"] for fs, item in findings.items()},
+                                   json.loads((ow / "r76s-management.json").read_text()))
+    (out / "PluginAudit.json").write_text(json.dumps(plugin_report, indent=2)+"\n")
     report = dict(kernel_release=VERSION,kmod_abi=abi,feeds=feeds,images=findings,hardware_boot_tested="NOT TESTED")
     (out/"KernelAudit.json").write_text(json.dumps(report,indent=2)+"\n")
+    plugins.verify(out)
 
 
 if __name__ == "__main__":

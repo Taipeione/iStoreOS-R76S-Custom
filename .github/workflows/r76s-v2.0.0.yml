@@ -165,7 +165,7 @@ jobs:
           sh -n feeds/r76s-core/files/usr/libexec/r76s/r76s-ota-check
           node --check feeds/luci-app-r76s-status/files/htdocs/luci-static/resources/r76s/home.js
           node scripts/test_r76s_home.js
-          python3 -m unittest scripts.test_r76s_boot_script scripts.test_r76s_kernel scripts.test_r76s_migration scripts.test_r76s_ota_layout scripts.test_r76s_rescue_kernel
+          python3 -m unittest scripts.test_r76s_boot_script scripts.test_r76s_kernel scripts.test_r76s_plugins scripts.test_r76s_migration scripts.test_r76s_ota_layout scripts.test_r76s_rescue_kernel
           python3 -c 'from scripts.test_r76s_kernel import KernelTests; KernelTests().roundtrip("ext4")'
           python3 build/v2/preflight.py --repo . | tee -a "$RUNNER_TEMP/source-validation/source-validation.md"
           python3 - <<'PY'
@@ -227,6 +227,8 @@ jobs:
           git -C "$OPENWRT_DIR" config --global --add safe.directory "$OPENWRT_DIR"
           "$OPENWRT_DIR/scripts/feeds" update -a
           python3 build/v2/feeds.py "$OPENWRT_DIR"
+          python3 build/v2/istore.py "$OPENWRT_DIR"
+          bash -n "$OPENWRT_DIR/feeds/store/luci/luci-app-store/root/bin/is-opkg"
           "$OPENWRT_DIR/scripts/feeds" install -a
           sh scripts/r76s-patch-third-party-sources.sh \
             "$OPENWRT_DIR/package/feeds/passwall_packages/dns2socks/Makefile"
@@ -381,6 +383,8 @@ jobs:
           ./scripts/feeds update -a
           python3 "$GITHUB_WORKSPACE/build/v2/feeds.py" "$PWD"
           ./scripts/feeds install -a
+          python3 "$GITHUB_WORKSPACE/build/v2/istore.py" "$PWD"
+          python3 "$GITHUB_WORKSPACE/build/v2/management.py" "$PWD"
           sh "$GITHUB_WORKSPACE/scripts/r76s-stage-smartdns-runtime.sh" \
             "$GITHUB_WORKSPACE/feeds/luci-app-r76s-updater" \
             "$RUNNER_TEMP/smartdns-runtime"
@@ -438,6 +442,7 @@ jobs:
           grep -Fx 'CONFIG_PACKAGE_luci-app-r76s-updater=y' .config
           grep -Fx 'CONFIG_PACKAGE_python3=y' .config
           grep -Fx 'CONFIG_PACKAGE_kmod-gpio-button-hotplug=y' .config
+          python3 "$GITHUB_WORKSPACE/scripts/r76s_plugin_audit.py" --config .config
           echo 'BUILD_STAGE=toolchain-and-linux'
           make -j"$R76S_JOBS" V=s prepare
           echo 'BUILD_STAGE=gpio-button-hotplug'
@@ -634,6 +639,7 @@ jobs:
           test -s "$RELEASE/Version"
           test -s "$RELEASE/SHA256SUMS"
           (cd "$RELEASE" && sha256sum -c SHA256SUMS)
+          python3 scripts/r76s_plugin_audit.py --release "$RELEASE"
           python3 - "$RELEASE" <<'PY'
           import json, sys
           from pathlib import Path

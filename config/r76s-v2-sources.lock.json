@@ -46,5 +46,22 @@
     "sha256": "0b4e36affa68dcfe85fee4575e1760060fbf5d47b1794d63f9509c1a5dcc34ae",
     "dts_sha256": "c46651f70ab61f32fc75ef10bc340a7cbb7b2dc67d8b0929ff9cf4ad4f59c46a",
     "source": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.9.tar.xz"
+  },
+  "management_sources": {
+    "quickstart": [
+      "linkease/nas-packages",
+      "51a3c711ad06d7731a911401391aa7f4c1fce901",
+      "network/services/quickstart"
+    ],
+    "luci-app-quickstart": [
+      "linkease/nas-packages-luci",
+      "440b0a47ea2100aac61022147b0459af08eba9f6",
+      "luci/luci-app-quickstart"
+    ],
+    "luci-theme-argon": [
+      "jerrykuku/luci-theme-argon",
+      "0968f7ab22571b45ab28b3950b566740dc303062",
+      "."
+    ]
   }
 }

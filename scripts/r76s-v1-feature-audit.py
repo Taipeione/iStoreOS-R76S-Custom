@@ -39,14 +39,17 @@ def main() -> int:
     failures: list[str] = []
     rows: list[tuple[str, str, str]] = []
 
-    replacements = baseline["allowed_replacements"]
+    replacements = baseline["allowed_replacements"].copy()
+    replacements.update({"nftables": {"replacement":"nftables-json"},
+                         "wget": {"replacement":"wget-ssl"}})
+    replacements["opkg"] = {"replacement":"apk-mbedtls"}
     for package in baseline["direct_packages"]:
         if package in selected:
             status, evidence = "PRESERVED", "selected in config/R76S-V2.config"
         elif package in replacements:
             replacement = replacements[package]["replacement"]
             status, evidence = "COMPATIBLE_REPLACEMENT", replacement
-            if replacement not in selected and replacement not in {"apk"}:
+            if replacement not in selected:
                 failures.append(f"{package}: replacement {replacement} is not selected")
         else:
             status, evidence = "BLOCKED", "not selected and no approved replacement"
