@@ -1,0 +1,23 @@
+#!/bin/busybox sh
+bb=/bin/busybox
+hold() {
+    while :; do "$bb" sleep 3600; done
+}
+"$bb" mount -t devtmpfs devtmpfs /dev || hold
+"$bb" mount -t proc proc /proc || hold
+"$bb" mount -t sysfs sysfs /sys || hold
+"$bb" mount -t tmpfs -o size=600m,nosuid,nodev,noexec tmpfs /tmp || hold
+exec >/tmp/status 2>&1
+"$bb" grep -aq 'friendlyarm,nanopi-r76s' /proc/device-tree/compatible || hold
+[ -s /client.pem ] && [ -s /server.key ] && [ -s /server.pem ] || hold
+for n in $("$bb" seq 1 30); do
+    [ -e /sys/class/net/eth0/device/driver ] && break
+    "$bb" sleep 1
+done
+case "$("$bb" readlink /sys/class/net/eth0/device/driver)" in
+    */r8169) ;;
+    *) hold ;;
+esac
+"$bb" ifconfig eth0 192.168.50.1 netmask 255.255.255.0 up || hold
+/rescue
+hold

@@ -11,7 +11,7 @@ on:
     inputs:
       delivery:
         type: choice
-        options: [build, dry, review, recovery]
+        options: [build, dry, review, recovery, rescue-fit]
         default: build
       proof_run:
         type: string
@@ -78,6 +78,39 @@ jobs:
           path: |
             recovery/Image
             recovery/kernel.config
+  rescue-fit:
+    if: github.event_name == 'workflow_dispatch' && inputs.delivery == 'rescue-fit'
+    runs-on: ubuntu-24.04
+    permissions: {contents: read, actions: read}
+    env:
+      KERNEL_RUN: '50469896653'
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Exercise recovery preflight and access control
+        run: go test -v recovery/main.go recovery/main_test.go
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.KERNEL_RUN }}
+          name: recovery-kernel-41
+          path: recovery
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '50319356446'
+          name: R76S-V2.0.0-candidate-38
+          path: input
+      - name: Build and inspect RAM recovery FIT
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cpio u-boot-tools device-tree-compiler squashfs-tools 7zip
+          bash recovery/pack.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: R76S-V2.0.0-RECOVERY-STATIC-${{ github.run_number }}
+          path: recovery/out
+          if-no-files-found: error
   source-validation:
     name: Source Validation
     if: github.event_name != 'workflow_dispatch' || (inputs.candidate_only != true && inputs.delivery == 'build')
