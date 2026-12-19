@@ -11,7 +11,7 @@ on:
     inputs:
       delivery:
         type: choice
-        options: [build, dry, review]
+        options: [build, dry, review, recovery]
         default: build
       proof_run:
         type: string
@@ -55,6 +55,29 @@ env:
   DEBIAN_FRONTEND: noninteractive
 
 jobs:
+  rescue-kernel:
+    if: github.event_name == 'workflow_dispatch' && inputs.delivery == 'recovery'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install ARM64 dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu bison flex libssl-dev libelf-dev bc
+      - name: Build isolated RAM-only Linux
+        run: bash recovery/kernel.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recovery-kernel-${{ github.run_number }}
+          if-no-files-found: error
+          path: |
+            recovery/Image
+            recovery/kernel.config
   source-validation:
     name: Source Validation
     if: github.event_name != 'workflow_dispatch' || (inputs.candidate_only != true && inputs.delivery == 'build')

@@ -1,0 +1,32 @@
+/dts-v1/;
+/ {
+    description = "R76S-V2.0.0 isolated recovery";
+    #address-cells = <1>;
+    images {
+        kernel {
+            data = /incbin/("Image");
+            type = "kernel"; arch = "arm64"; os = "linux"; compression = "none";
+            load = <0x40400000>; entry = <0x40400000>;
+            hash { algo = "sha256"; };
+        };
+        fdt {
+            data = /incbin/("r76s.dtb");
+            type = "flat_dt"; arch = "arm64"; compression = "none";
+            load = <0x48300000>;
+            hash { algo = "sha256"; };
+        };
+        ramdisk {
+            data = /incbin/("initramfs.gz");
+            type = "ramdisk"; arch = "arm64"; os = "linux"; compression = "none";
+            load = <0x4a200000>;
+            hash { algo = "sha256"; };
+        };
+    };
+    configurations {
+        default = "conf";
+        conf {
+            description = "NanoPi R76S RK3576";
+            kernel = "kernel"; fdt = "fdt"; ramdisk = "ramdisk";
+        };
+    };
+};

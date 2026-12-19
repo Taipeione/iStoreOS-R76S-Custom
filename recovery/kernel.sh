@@ -1,0 +1,39 @@
+#!/bin/bash
+set -euo pipefail
+base=$PWD
+mkdir -p "$RUNNER_TEMP/kernel"
+cd "$RUNNER_TEMP/kernel"
+git clone -q --filter=blob:none --no-checkout https://github.com/openwrt/openwrt.git ow
+git -C ow sparse-checkout set scripts target/linux/generic target/linux/rockchip
+git -C ow checkout -q --detach "$OPENWRT_COMMIT"
+test "$(git -C ow rev-parse HEAD)" = "$OPENWRT_COMMIT"
+url=https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.112.tar.xz
+curl --fail --location --retry 4 -O "$url"
+echo "164dc9d1f6c93c61a15e1f071c48379b467f2b17c469cce7223471968208ed03  linux-6.12.112.tar.xz" | sha256sum -c -
+tar -xf linux-6.12.112.tar.xz
+k=$PWD/linux-6.12.112
+ow=$PWD/ow
+g=$ow/target/linux/generic
+r=$ow/target/linux/rockchip
+for tree in "$g/files" "$g/files-6.12" "$r/files" "$r/files-6.12"; do
+    if test -d "$tree"; then cp -a "$tree/." "$k/"; fi
+done
+for patches in "$g/backport-6.12" "$g/pending-6.12" "$g/hack-6.12" "$r/patches-6.12"; do
+    "$ow/scripts/patch-kernel.sh" "$k" "$patches"
+done
+cd "$k"
+export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
+"$ow/scripts/kconfig.pl" + "$g/config-6.12" "$r/armv8/config-6.12" > .config
+scripts/config -e BLK_DEV_INITRD -e RD_GZIP -e DEVTMPFS -e TMPFS -e PROC_FS -e SYSFS \
+    -e NET -e INET -e PCI -e NETDEVICES -e ETHERNET -e NET_VENDOR_REALTEK -e R8169 -e REALTEK_PHY \
+    -e FW_LOADER -e BINFMT_ELF -e BINFMT_SCRIPT -e UNIX -e IKCONFIG -e IKCONFIG_PROC \
+    -e CMDLINE_FORCE --set-str CMDLINE 'rdinit=/init panic=0' -d MODULES -d MMC_BLOCK -d MTD -d SPI_ROCKCHIP_SFC \
+    -d EXT4_FS -d SQUASHFS -d KEXEC -d KEXEC_FILE -d SWAP -d DEBUG_INFO -d DEBUG_INFO_BTF
+make olddefconfig
+for flag in BLK_DEV_INITRD RD_GZIP R8169 TMPFS DEVTMPFS CMDLINE_FORCE INET PCI BINFMT_ELF; do
+    grep -Fx "CONFIG_$flag=y" .config
+done
+if grep -E '^CONFIG_(MMC_BLOCK|MTD|SPI_SPIDEV)=[ym]' .config; then exit 1; fi
+make -j"$(nproc)" Image
+cp arch/arm64/boot/Image "$base/recovery/Image"
+cp .config "$base/recovery/kernel.config"
