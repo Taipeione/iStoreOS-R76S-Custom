@@ -10,6 +10,8 @@
 #r76 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0}
 #r76 .wide{grid-column:1/-1}#r76 .stat{font-size:clamp(18px,2.4vw,28px);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 #r76 button,#r76 select,#r76 input{color:var(--ink);background:var(--card);border:1px solid var(--line);height:36px;max-width:100%;padding:0 10px;border-radius:10px;cursor:pointer;font-size:14px}
+#r76 .setup{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:16px;border-left:4px solid var(--down)}
+#r76 .setup a{background:var(--ink);color:var(--card);border-radius:10px;text-decoration:none;padding:9px 15px;font-weight:600}
 #r76 .layout{display:grid;grid-template-columns:minmax(170px,21%) 1fr;gap:16px}
 #r76 aside{margin:16px 0}#r76 aside a{color:var(--ink);text-decoration:none;flex:1;padding:6px 4px;transition:color .15s}
 #r76 aside a:hover,#r76 aside button{color:var(--down)}#r76 aside button{border:none;background:transparent;font-size:19px}
@@ -20,6 +22,13 @@
 <div id="r76" data-base="<%=luci.dispatcher.build_url('admin')%>">
 <div class="bar"><div><small id="r76state" role="status"></small><h1 id="r76title">R76S</h1><p id="r76meta"></p></div>
 <div class="bar"><button id="r76menu" type="button">☰</button><select id="r76theme" aria-label="外观"></select><button type="button" id="r76lang"></button></div></div>
+<% if setup == "initial" or setup == "unknown" then %>
+<section class="setup" id="r76setup" data-state="<%=setup%>" role="status">
+  <div><strong id="r76setupTitle"><%=setup == "initial" and "仍在使用镜像初始密码" or "请确认管理员密码已修改"%></strong>
+  <p id="r76setupBody">请在接入外网前设置独立的 root 密码。修改后重新登录。</p></div>
+  <a id="r76setupLink" href="<%=luci.dispatcher.build_url('admin','system','admin','password')%>">设置管理员密码</a>
+</section>
+<% end %>
 <div class="layout" id="r76layout"><aside><input type="search" id="r76search" autocomplete="off"/><nav id="r76links"></nav></aside>
 <div style="min-width:0" class="grid" id="r76grid"></div></div>
 </div>

@@ -11,6 +11,13 @@ function node(tag,label,cls) {
     if(cls) n.className=cls;
     return n;
 }
+const setup=el('setup');
+if (setup && en) {
+    el('setupTitle').textContent=setup.dataset.state==='initial' ?
+        'The initial administrator password is still in use' : 'Check your administrator password';
+    el('setupBody').textContent='Set a unique root password before connecting to the Internet. Sign in again after changing it.';
+    el('setupLink').textContent='Set administrator password';
+}
 const links=[
  ['首页','Overview','r76s_home'],['网络管理','Network','network/network'],
  ['终端管理','Clients','status/overview'],['网络服务','Services','services/r76s_control'],
@@ -18,7 +25,7 @@ const links=[
  ['网络加速','Offloading','network/firewall'],['安全中心','Security','status/r76s_router_security'],
  ['应用商店','Packages','system/package-manager'],['Docker 管理','Docker','services/dockerman/overview'],
  ['存储管理','Storage','system/mounts'],['系统管理','System','system/system'],
- ['固件升级','Firmware','system/r76s_updater/firmware'],['备份恢复','Backups','system/flash'],
+ ['管理员密码','Administrator password','system/admin/password'],['固件升级','Firmware','system/r76s_updater/firmware'],['备份恢复','Backups','system/flash'],
  ['日志中心','Logs','status/logs/syslog'],['关于设备','Device','status/r76s'],
  ['定时重启','Restart schedules','system/r76s_scheduled_reboot'],['DNS 诊断','DNS diagnostics','status/r76s_dns_diagnostics'],
  ['PassWall2','PassWall2','services/passwall2']];

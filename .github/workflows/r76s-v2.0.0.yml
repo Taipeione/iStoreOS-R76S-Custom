@@ -153,6 +153,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           lua5.1 scripts/test_r76s_telemetry.lua
+          lua5.1 scripts/test_r76s_login.lua
+          sh -n files/etc/init.d/r76s-root-password
           lua5.1 scripts/test_r76s_boot_media.lua
           lua5.1 scripts/test_r76s_ota_interlock.lua
           lua5.1 scripts/test_r76s_ota_refresh.lua
@@ -349,6 +351,8 @@ jobs:
           R76S_ROOT_PASSWORD_HASH: ${{ secrets.R76S_ROOT_PASSWORD_HASH }}
         run: |
           set -Eeuo pipefail
+          # Keep the provisioning value out of child build processes.
+          export -n R76S_ROOT_PASSWORD_HASH
           BUILD_LOG="$RUNNER_TEMP/cloud-build.log"
           RELEASE="$RUNNER_TEMP/release/R76S-V2.0.0"
           mkdir -p "$RELEASE" "$RUNNER_TEMP/openwrt-dl"
@@ -398,12 +402,13 @@ jobs:
           # secret containing a crypt(3) hash. Never echo it, include it in
           # BuildInfo, or commit it to the public repository.
           : "${R76S_ROOT_PASSWORD_HASH:?missing GitHub secret R76S_ROOT_PASSWORD_HASH}"
-          case "$R76S_ROOT_PASSWORD_HASH" in
-            \$6\$*|\$y\$*|\$2y\$*|\$2b\$*) ;;
-            *) echo 'R76S_ROOT_PASSWORD_HASH must be a salted crypt hash' >&2; exit 2 ;;
-          esac
-          printf '%s\n' "$R76S_ROOT_PASSWORD_HASH" | awk 'NR==FNR { hash=$0; next } /^root:/ { sub(/^[^:]*:[^:]*/, "root:" hash); } { print }' - package/base-files/files/etc/shadow > "$RUNNER_TEMP/shadow"
-          install -m 0600 "$RUNNER_TEMP/shadow" package/base-files/files/etc/shadow
+          pattern='^\$(6|y|2y|2b)\$[A-Za-z0-9./$=,]{12,255}$'
+          [[ "$R76S_ROOT_PASSWORD_HASH" =~ $pattern ]] || { echo 'Invalid provisioning input'; exit 2; }
+          (
+            umask 077
+            printf '%s\n' "$R76S_ROOT_PASSWORD_HASH" | awk -F: 'NR==FNR { hash=$0; next } $1=="root" { n++; $2=hash } { print } END { if(n!=1) exit 1 }' OFS=: - package/base-files/files/etc/shadow > "$RUNNER_TEMP/shadow"
+            install -m 0600 "$RUNNER_TEMP/shadow" package/base-files/files/etc/shadow
+          )
           test "$(awk -F: '$1 == "root" { print $2; exit }' package/base-files/files/etc/shadow)" = "$R76S_ROOT_PASSWORD_HASH"
           echo 'ROOT_PASSWORD_HASH_INJECTION=PASS'
           sh "$GITHUB_WORKSPACE/scripts/r76s-patch-third-party-sources.sh" \
@@ -454,7 +459,8 @@ jobs:
           cp "$GITHUB_WORKSPACE/docs/R76S-V2.0.0-TEST-PLAN.md" "$RELEASE/TestPlan.md"
           cp "$GITHUB_WORKSPACE/docs/R76S-V2.0.0-SCHEDULED-REBOOT.md" "$RELEASE/Scheduled-Reboot.md"
           printf '%s\n' "$VERSION" > "$RELEASE/Version"
-          python3 "$GITHUB_WORKSPACE/scripts/r76s_kernel_audit.py" "$PWD" "$RELEASE"
+          printf '%s' "$R76S_ROOT_PASSWORD_HASH" | python3 "$GITHUB_WORKSPACE/scripts/r76s_kernel_audit.py" "$PWD" "$RELEASE" --provisioned-stdin
+          unset R76S_ROOT_PASSWORD_HASH
           export RELEASE BUILD_LOG
           python3 - <<'PY'
           import json, os
@@ -628,6 +634,9 @@ jobs:
           if not any(('nanopi-r76s' in p.name or 'friendlyarm' in p.name) for p in eligible):
               raise SystemExit(f"RELEASE_GATE=FAIL image filename does not identify NanoPi R76S; candidates={[p.name for p in eligible]}")
           info = json.loads((release / 'BuildInfo.json').read_text())
+          evidence = json.loads((release / 'KernelAudit.json').read_text())['images']
+          if any(evidence[kind].get('login') != 'provisioned' for kind in ('squashfs','ext4')):
+              raise SystemExit('RELEASE_GATE=FAIL missing image login evidence')
           checks = {
               'version': info.get('version') == 'R76S-V2.0.0',
               'target': info.get('target') == 'rockchip/armv8',

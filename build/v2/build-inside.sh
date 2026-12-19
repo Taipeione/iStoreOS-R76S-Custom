@@ -70,7 +70,7 @@ find bin/targets/rockchip/armv8 -maxdepth 1 -type f \
 test -n "$(find "$RELEASE" -type f -name '*.img*' -print -quit)"
 cp "$APP_REPORT" "$RELEASE/domain-rule-audit.md"
 printf '%s\n' 'R76S-V2.0.0' > "$RELEASE/Version"
-python3 "$REPO/scripts/r76s_kernel_audit.py" "$PWD" "$RELEASE"
+python3 "$REPO/scripts/r76s_kernel_audit.py" "$PWD" "$RELEASE" --local-locked
 cat > "$RELEASE/BuildInfo.json" <<EOF
 {
   "version": "R76S-V2.0.0",

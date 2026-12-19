@@ -1,4 +1,5 @@
 """Read kernel evidence from the actual build and both root filesystems."""
+import argparse
 import hashlib
 import json
 import re
@@ -15,6 +16,23 @@ VERSION = "7.3.9"
 def need(ok, reason):
     if not ok:
         raise ValueError(reason)
+
+
+def check_login(root, expected):
+    """Read the extracted image privately. Report only the check outcome."""
+    shadow = root / "etc/shadow"
+    need(shadow.is_file() and not shadow.is_symlink(), "missing regular shadow file")
+    need(shadow.stat().st_mode & 0o7777 == 0o600, "incorrect shadow permissions")
+    entries = [line.split(b":") for line in shadow.read_bytes().splitlines()
+               if line.startswith(b"root:")]
+    need(len(entries) == 1 and len(entries[0]) == 9, "invalid root record")
+    if expected is None:
+        need(entries[0][1] == b"!", "local root is not locked")
+        return "local_locked"
+    need(re.fullmatch(rb"\$(?:6|y|2y|2b)\$[A-Za-z0-9./$=,]{12,255}", expected),
+         "invalid provisioning input")
+    need(entries[0][1] == expected, "root provisioning mismatch")
+    return "provisioned"
 
 
 def check_manifest(text, magic):
@@ -109,7 +127,7 @@ def unpack_root(fs, part, root):
             run(["debugfs","-R","rdump /"+folder+" "+str(parent),part],check=True)
 
 
-def audit(ow, out):
+def audit(ow, out, expected):
     spec = spec_from_file_location("tf", Path(__file__).with_name("r76s-tf-boot-audit.py"))
     tf = module_from_spec(spec)
     spec.loader.exec_module(tf)
@@ -157,7 +175,7 @@ def audit(ow, out):
             del raw
             unpack_root(fs, part, root)
             findings[fs] = dict(boot_start=a,root_start=c,root_size=d,modules=inspect_root(root,phy),
-                                fit_sha256=digest,realtek_phy=phy,
+                                fit_sha256=digest,realtek_phy=phy,login=check_login(root,expected),
                                 overlay=check_overlay(root, Path(__file__).resolve().parents[1]))
     need(findings["squashfs"] == findings["ext4"], "rootfs kernel/layout mismatch")
     feeds = {p.name:check_output(["git","rev-parse","HEAD"],cwd=p,text=True).strip()
@@ -171,4 +189,11 @@ def audit(ow, out):
 
 
 if __name__ == "__main__":
-    audit(Path(sys.argv[1]), Path(sys.argv[2]))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("openwrt",type=Path)
+    parser.add_argument("release",type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--provisioned-stdin",action="store_true")
+    mode.add_argument("--local-locked",action="store_true")
+    args = parser.parse_args()
+    audit(args.openwrt,args.release,sys.stdin.buffer.read(512) if args.provisioned_stdin else None)

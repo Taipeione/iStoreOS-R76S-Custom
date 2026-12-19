@@ -1,13 +1,39 @@
 module("luci.controller.r76s_status", package.seeall)
 -- R76S V1.2: read-only status, no calls to modify router configuration.
 function index()
-    local home=entry({"admin","r76s_home"},template("r76s_status/home"),_("首页"),1)
+    local home=entry({"admin","r76s_home"},call("action_home"),_("首页"),1)
     home.dependent=false
     entry({"admin","r76s_home","sample"},call("sample")).leaf=true
     local e = entry({"admin", "status", "r76s"}, call("action_status"), _("R76S 状态中心"), 90)
     e.dependent = false
     entry({"admin","status","r76s","data"},call("action_data")).leaf=true
 end
+-- Compare only locally, once per authenticated page load. Neither field
+-- is returned to LuCI or sampled by the telemetry endpoint.
+local function setup_state()
+    if require("luci.dispatcher").context.authuser ~= "root" then return "hidden" end
+    local fs = require "nixio.fs"
+    local function field(path)
+        local value
+        for row in (fs.readfile(path) or ""):gmatch("[^\r\n]+") do
+            if row:match("^root:") then
+                if value then return nil end
+                value = row:match("^root:([^:]+):")
+                if not value or not value:match("^%$[%w]+%$.+") then return nil end
+            end
+        end
+        return value
+    end
+    local active, original = field("/etc/shadow"), field("/rom/etc/shadow")
+    if not active or not original then return "unknown" end
+    return active == original and "initial" or "changed"
+end
+
+function action_home()
+    require("luci.http").header("Cache-Control","private, no-store")
+    require("luci.template").render("r76s_status/home",{setup=setup_state()})
+end
+
 local function query(cmd)
     local s = require("luci.sys").exec(cmd) or ""
     return (s:gsub("^%s+", ""):gsub("%s+$", ""))

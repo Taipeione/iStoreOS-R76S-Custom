@@ -37,6 +37,21 @@ def main() -> int:
     check("private build hash injection is declared", "R76S_ROOT_PASSWORD_HASH" in workflow_text)
     check("BuildInfo does not receive a password variable", "PASSWORD" not in workflow_text.split("BuildInfo.json", 1)[-1])
 
+    ui = root / "feeds/luci-app-r76s-status/files"
+    home = (ui / "controller/r76s_status.lua").read_text()
+    view = (ui / "view/r76s_status/home.htm").read_text()
+    audit = (root / "scripts/r76s_kernel_audit.py").read_text()
+    check("home uses the authenticated native password page",
+          'context.authuser ~= "root"' in home and 'field("/rom/etc/shadow")' in home and
+          'setup=setup_state()' in home and "build_url('admin','system','admin','password')" in view and
+          'type="password"' not in view and "/etc/shadow" not in view)
+    check("provisioning value excluded from child process environment",
+          0 <= workflow_text.find("export -n R76S_ROOT_PASSWORD_HASH") <
+          workflow_text.find('BUILD_LOG="$RUNNER_TEMP/cloud-build.log"'))
+    check("both extracted images checked before release",
+          "--provisioned-stdin" in workflow_text and "login=check_login(root,expected)" in audit and
+          "evidence[kind].get('login') != 'provisioned'" in workflow_text and
+          "--local-locked" in (root/"build/v2/build-inside.sh").read_text())
     lines = [
         "# Login Security Audit",
         "",
@@ -44,7 +59,8 @@ def main() -> int:
         "- Password storage: private build-time crypt hash only; plaintext is not committed or logged",
         "- First login: administrator must change the initial password immediately",
         "- Static result: **" + ("PASS" if not errors else "BLOCKED") + "**",
-        "- Extracted-image/hash verification: pending final cloud artifact",
+        "- Final image evidence is recorded per filesystem in KernelAudit.json after the build.",
+        "- Hardware login and SSH tests remain NOT TESTED.",
         "",
         "## Checks",
         "",

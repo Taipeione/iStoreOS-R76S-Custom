@@ -11,6 +11,59 @@ spec.loader.exec_module(audit)
 
 
 class KernelTests(unittest.TestCase):
+    def test_login_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shadow = root/"etc/shadow"
+            shadow.parent.mkdir()
+            value = b"$6$notARealHash$fixture"
+            entry = b"root:"+value+b":0:0:99999:7:::\n"
+            shadow.write_bytes(entry)
+            shadow.chmod(0o600)
+            self.assertEqual(audit.check_login(root,value),"provisioned")
+            for bad in (b"",b"!",value+b"\n",b"$6$other$fixture"):
+                with self.assertRaises(ValueError) as error:
+                    audit.check_login(root,bad)
+                self.assertNotIn("fixture",str(error.exception))
+            with self.assertRaises(ValueError):
+                audit.check_login(root,None)
+            shadow.write_bytes(entry+entry)
+            with self.assertRaisesRegex(ValueError,"invalid root record"):
+                audit.check_login(root,value)
+            shadow.write_bytes(entry.replace(value,b"!"))
+            self.assertEqual(audit.check_login(root,None),"local_locked")
+            shadow.chmod(0o644)
+            with self.assertRaisesRegex(ValueError,"permissions"):
+                audit.check_login(root,None)
+
+    def test_provisioning_shell(self):
+        # Run the workflow block on a synthetic base-files tree only.
+        import os
+        import subprocess
+        import textwrap
+        workflow = (path.parents[1]/".github/workflows/r76s-v2.0.0.yml").read_text()
+        start = workflow.index('          : "${R76S_ROOT_PASSWORD_HASH:?')
+        end = workflow.index("          echo 'ROOT_PASSWORD_HASH_INJECTION=PASS'",start)
+        script = "set -Eeuo pipefail\nexport -n R76S_ROOT_PASSWORD_HASH\n" + textwrap.dedent(workflow[start:end])
+        script += "if env | grep -q '^R76S_ROOT_PASSWORD_HASH='; then exit 1; fi\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)/"package/base-files/files"
+            shadow = root/"etc/shadow"
+            shadow.parent.mkdir(parents=True)
+            fixture = "$6$notARealHash$fixture"
+            for text,value,valid in (("root::0:0:99999:7:::\n",fixture,True),
+                                     ("root::0:0:99999:7:::\n",fixture+"\nother",False),
+                                     ("root::0:0:99999:7:::\n","",False),
+                                     ("",fixture,False)):
+                shadow.write_text(text+"daemon:*:1::::::\n")
+                proc = subprocess.run(["bash","-c",script],cwd=tmp,capture_output=True,
+                    env={"PATH":os.environ["PATH"],"RUNNER_TEMP":tmp,"R76S_ROOT_PASSWORD_HASH":value})
+                self.assertEqual(proc.returncode==0,valid)
+                self.assertNotIn(b"fixture",proc.stdout+proc.stderr)
+                if valid:
+                    self.assertEqual(audit.check_login(root,value.encode()),"provisioned")
+                    self.assertIn("daemon:*:1::::::",shadow.read_text())
+
     def test_abi(self):
         magic = "b"*32
         abi = "7.3.9~"+magic+"-r1"
@@ -80,6 +133,9 @@ class KernelTests(unittest.TestCase):
             shutil.copytree(path.parents[1]/"files", repo/"files")
             shutil.copytree(repo/"files", root)
             self.assertTrue((root/"lib/upgrade/keep.d/r76s-ota").is_file())
+            shadow=root/"etc/shadow"
+            shadow.write_bytes(b"root:!:0:0:99999:7:::\n")
+            shadow.chmod(0o600)
             share = root/"usr/share/r76s"
             share.mkdir(parents=True)
             (share/"openwrt-v2").write_text("taipeione.r76s.openwrt.v2")
@@ -93,6 +149,7 @@ class KernelTests(unittest.TestCase):
                 subprocess.run(["mksquashfs",root,image,"-noappend","-no-xattrs","-no-progress","-quiet"],check=True)
             tree = Path(tmp)/"out"
             audit.unpack_root(fs,image,tree)
+            self.assertEqual(audit.check_login(tree,None),"local_locked")
             self.assertEqual(audit.check_overlay(tree,repo),audit.check_overlay(root,repo))
             (tree/"lib/upgrade/keep.d/r76s-ota").write_text("/etc/config/r76s")
             with self.assertRaisesRegex(ValueError,"modified overlay"):
