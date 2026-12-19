@@ -34,6 +34,7 @@ class ScheduledRebootTests(unittest.TestCase):
         self.uci.write_text(
             """#!/bin/sh
 case "$3" in
+  r76s_reboot.main.date) echo "${TEST_DATE}" ;;
   r76s_reboot.main.monthday) echo "${TEST_MONTHDAY}" ;;
   r76s_reboot.plan2.enabled) echo "${TEST_PLAN2}" ;;
   r76s_reboot.plan2.mode) echo weekly ;;
@@ -60,12 +61,13 @@ esac
     def tearDown(self) -> None:
         self.temp.cleanup()
 
-    def sync(self, *, enabled="0", mode="daily", hour="3", minute="0", weekdays="1", monthday="1", plan2=""):
+    def sync(self, *, enabled="0", mode="daily", hour="3", minute="0", weekdays="1", monthday="1", plan2="", date=""):
         env = os.environ.copy()
         env.update({
             "PATH": f"{self.bin}:{env['PATH']}",
             "TEST_ENABLED": enabled,
             "TEST_MODE": mode,
+            "TEST_DATE": date,
             "TEST_MONTHDAY": monthday,
             "TEST_PLAN2": plan2,
             "TEST_HOUR": hour,
@@ -188,6 +190,63 @@ esac
         self.crontab.write_text(before)
         self.assertNotEqual(self.sync(enabled="1").returncode,0)
         self.assertEqual(self.cron_text(),before)
+
+
+    def test_17_exact_date_validates_calendar(self):
+        r=self.sync(enabled="1",mode="once",date="2028-02-29")
+        self.assertEqual(r.returncode,0,r.stderr)
+        previous=self.cron_text()
+        self.assertIn("0 3 29 2 * /usr/libexec/r76s/r76s-scheduled-reboot run main",previous)
+        for invalid in ("", "2027-02-29", "2028-02-30", "2029-04-31", "2029-00-03",
+                        "2029-10-00", "2027-10-07; echo x", "2030-1-2"):
+            self.assertNotEqual(self.sync(enabled="1",mode="once",date=invalid).returncode,0)
+            self.assertEqual(self.cron_text(),previous)
+
+    def helper_functions(self, test):
+        # Extract only the journal and date helpers. There is no reboot
+        # executable, process detection or host service call in this fixture.
+        source=HELPER.read_text()
+        functions=source[source.index("remember() {"):source.index("record() {")]
+        command="set -efu\numask 077\nhistory=./history\nboot_id=./boot-id\n"+functions+test
+        r=subprocess.run(["sh","-c",command],cwd=self.root,text=True,capture_output=True)
+        self.assertEqual(r.returncode,0,r.stderr)
+
+    def test_18_due_checks_full_date_and_slot(self):
+        self.helper_functions("""
+            date() { echo '2028-02-29 08 09 2'; }
+            mode=once; hour=8; minute=9; once_date=2028-02-29
+            due
+            once_date=2032-02-29
+            if due; then exit 1; fi
+            mode=weekly; weekdays=2,5; due
+            weekdays=1,3
+            if due; then exit 1; fi
+            mode=monthly; monthday=29; due
+            monthday=28
+            if due; then exit 1; fi
+            mode=daily; hour=9
+            if due; then exit 1; fi
+        """)
+
+    def test_19_journal_handles_boot_change_and_failed_commands(self):
+        self.helper_functions("""
+            slot=plan2; echo abc > boot-id; remember requested; observe_boot
+            echo def > boot-id; observe_boot; observe_boot
+            slot=manual; remember requested; remember failed
+            echo 123 > boot-id; observe_boot
+        """)
+        journal=self.root/"history"
+        self.assertEqual([line.split()[1:] for line in journal.read_text().splitlines()],
+            [["requested","plan2","abc"],["observed","plan2","def"],
+             ["requested","manual","def"],["failed","manual","def"]])
+        self.assertEqual(journal.stat().st_mode&0o777,0o600)
+
+    def test_20_journal_is_bounded(self):
+        journal=self.root/"history"
+        journal.write_text("1 requested manual abc\n"*40)
+        self.helper_functions("slot=main; echo abc > boot-id; remember failed")
+        self.assertEqual(len(journal.read_text().splitlines()),32)
+        self.assertIn("failed main abc",journal.read_text().splitlines()[-1])
 
 
 if __name__ == "__main__":

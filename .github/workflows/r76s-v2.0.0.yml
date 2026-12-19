@@ -283,13 +283,14 @@ jobs:
             sh -n feeds/luci-app-r76s-scheduled-reboot/files/root/usr/libexec/r76s/r76s-scheduled-reboot
             sh -n feeds/luci-app-r76s-scheduled-reboot/files/root/etc/init.d/r76s-scheduled-reboot
             luac5.1 -p feeds/luci-app-r76s-scheduled-reboot/files/controller/r76s_scheduled_reboot.lua
+            lua5.1 scripts/test_r76s_reboot_view.lua
             python3 scripts/test_r76s_scheduled_reboot.py
 
           } 2>&1 | tee "$RUNNER_TEMP/scheduled-reboot/scheduled-reboot-tests.txt"
           log="$RUNNER_TEMP/scheduled-reboot/scheduled-reboot-tests.txt"
           grep -Fxq OK "$log"
           count=$(awk '/^Ran [0-9]+ tests/ {print $2}' "$log")
-          test "$count" -ge 16
+          test "$count" -ge 20
           echo "R76S_SCHEDULED_REBOOT_AUDIT=PASS tests=$count skipped=0" | tee -a "$log"
 
       - name: Upload scheduled reboot audit

@@ -53,6 +53,19 @@ normalize_weekdays() {
 	printf '%s\n' "$normalized"
 }
 
+valid_date() {
+    case "$1" in
+        [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+        *) return 1 ;;
+    esac
+    awk -v date="$1" 'BEGIN {
+        split(date,a,"-"); y=a[1]+0; m=a[2]+0; d=a[3]+0
+        leap=(y%4==0 && (y%100!=0 || y%400==0))
+        n=(m==2 ? 28+leap : (m==4 || m==6 || m==9 || m==11 ? 30 : 31))
+        exit !(y>=2026 && y<=2099 && m>=1 && m<=12 && d>=1 && d<=n)
+    }'
+}
+
 read_settings() {
 	enabled=$(uci_get enabled)
 	mode=$(uci_get mode)
@@ -60,9 +73,17 @@ read_settings() {
 	minute=$(uci_get minute)
 	weekdays=$(uci_get weekdays)
 	[ "$enabled" = 0 ] || [ "$enabled" = 1 ] || return 1
-	[ "$mode" = daily ] || [ "$mode" = weekly ] || [ "$mode" = monthly ] || return 1
+	[ "$mode" = daily ] || [ "$mode" = weekly ] || [ "$mode" = monthly ] || [ "$mode" = once ] || return 1
 	monthday='*'
-	if [ "$mode" = monthly ]; then
+	month='*'
+	once_date=''
+	if [ "$mode" = once ]; then
+		once_date=$(uci_get date)
+		valid_date "$once_date" || return 1
+		monthday=${once_date##*-}
+		month=${once_date#*-}; month=${month%-*}
+		monthday=${monthday#0}; month=${month#0}
+	elif [ "$mode" = monthly ]; then
 		monthday=$(uci_get monthday)
 		valid_number "$monthday" 1 31 || return 1
 	fi
@@ -94,7 +115,7 @@ write_crontab() {
 		[ "$enabled" = 1 ] || continue
 		if [ "$active" = 0 ]; then printf '%s\n' "$BEGIN" >> "$tmp" || return 1; fi
 		active=1
-		printf '%s %s %s * %s %s %s\n' "$minute" "$hour" "$monthday" "$weekdays" "$COMMAND" "$slot" >> "$tmp" || return 1
+		printf '%s %s %s %s %s %s %s\n' "$minute" "$hour" "$monthday" "$month" "$weekdays" "$COMMAND" "$slot" >> "$tmp" || return 1
 	done
 	if [ "$active" = 1 ]; then printf '%s\n' "$END" >> "$tmp" || return 1; fi
 	chmod 600 "$tmp" || return 1
@@ -109,6 +130,49 @@ sync_schedule() {
 }
 
 pending=/var/run/r76s-reboot-pending
+history=/etc/r76s/reboot-history
+boot_id=/proc/sys/kernel/random/boot_id
+
+# Store only attempts, errors and observed boot transitions, never polling
+# samples. The journal is replaced atomically and contains at most 32 lines.
+remember() {
+    event="$1"
+    boot=$(cat "$boot_id") || return 1
+    case "$boot" in ''|*[!a-f0-9-]*) return 1 ;; esac
+    mkdir -p "${history%/*}" || return 1
+    new=$(mktemp "$history.XXXXXX") || return 1
+    if [ -f "$history" ]; then
+        tail -n 31 "$history" > "$new" || { rm -f "$new"; return 1; }
+    fi
+    printf '%s %s %s %s\n' "$(date +%s)" "$event" "$slot" "$boot" >> "$new" &&
+        mv -f "$new" "$history" || { rm -f "$new"; return 1; }
+}
+
+observe_boot() {
+    [ -s "$history" ] || return 0
+    last=$(tail -n 1 "$history") || return 1
+    set -- $last
+    [ "$#" = 4 ] && [ "$2" = requested ] || return 0
+    case "$3" in manual|main|plan[2-8]) slot=$3 ;; *) return 1 ;; esac
+    current=$(cat "$boot_id") || return 1
+    [ "$current" != "$4" ] || return 0
+    remember observed
+}
+
+# A stale cron line must not trigger an edited plan. BusyBox cron has no
+# year field, so an exact-date plan also checks the complete local date.
+due() {
+    set -- $(date '+%Y-%m-%d %H %M %w')
+    [ "$#" = 4 ] && [ "$2" -eq "$hour" ] && [ "$3" -eq "$minute" ] || return 1
+    case "$mode" in
+        once) [ "$1" = "$once_date" ] ;;
+        weekly) case ",$weekdays," in *,"$4",*) return 0 ;; *) return 1 ;; esac ;;
+        monthly) [ "${1##*-}" -eq "$monthday" ] ;;
+        daily) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 record() {
 	"$LOGGER" -t r76s-scheduled-reboot "$1"
 	printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> /var/run/r76s-reboot-events
@@ -125,12 +189,21 @@ safe() {
 		[ -f /var/run/r76s-time-synced ] || return 1
 		awk '$1 >= 600 {ok=1} END {exit !ok}' /proc/uptime || return 1
 		read_settings && [ "$enabled" = 1 ] || return 1
+		if [ -s "$history" ]; then
+			last=$(tail -n 1 "$history") || return 1
+			case "$last" in *" requested "*" $(cat "$boot_id")") return 1 ;; esac
+		fi
+		plan="$mode/$once_date/$monthday/$weekdays/$hour/$minute"
 	fi
 }
 
 run_reboot() {
 	case "$slot" in manual|main|plan[2-8]) ;; *) return 1 ;; esac
 	safe || { record "blocked $slot"; return 1; }
+	if [ "$slot" != manual ]; then
+		due || { record "not-due $slot"; return 1; }
+		initial_plan=$plan
+	fi
 	mkdir "$pending" || return 1
 	(
 		trap 'rm -f "$pending/cancel" "$pending/deadline"; rmdir "$pending"' EXIT
@@ -141,15 +214,19 @@ run_reboot() {
 		sleep "$delay"
 		if [ -e "$pending/cancel" ]; then record "cancelled $slot"; exit 0; fi
 		safe || { record "blocked $slot"; exit 1; }
+		if [ "$slot" != manual ] && [ "$initial_plan" != "$plan" ]; then record "edited $slot"; exit 1; fi
+		remember requested || { record "history-unavailable $slot"; exit 1; }
 		record "requested $slot"
-		"$REBOOT_BIN" || { record "failed $slot"; exit 1; }
+		sync
+		"$REBOOT_BIN" || { record "failed $slot"; remember failed; exit 1; }
 	) </dev/null >/dev/null 2>&1 &
 }
 
 case "${1:-}" in
+	boot) observe_boot && sync_schedule ;;
 	sync) sync_schedule ;;
 	run) slot=${2:-main}; run_reboot ;;
 	manual) slot=manual; run_reboot ;;
 	cancel) [ -d "$pending" ] && touch "$pending/cancel" ;;
-	*) echo "usage: $0 {sync|run|manual|cancel}" >&2; exit 2 ;;
+	*) echo "usage: $0 {boot|sync|run|manual|cancel}" >&2; exit 2 ;;
 esac

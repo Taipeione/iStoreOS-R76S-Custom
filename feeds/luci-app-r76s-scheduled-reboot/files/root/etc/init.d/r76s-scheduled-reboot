@@ -3,6 +3,10 @@
 START=98
 STOP=10
 
+boot() {
+	/usr/libexec/r76s/r76s-scheduled-reboot boot
+}
+
 start() {
 	/usr/libexec/r76s/r76s-scheduled-reboot sync
 }

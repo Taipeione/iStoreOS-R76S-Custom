@@ -14,6 +14,7 @@ local function settings()
     local id=selected() or "main"
     local data = {
         slot=id,
+        date=uci:get("r76s_reboot",id,"date") or "",
         monthday=tonumber(uci:get("r76s_reboot",id,"monthday")) or 1,
         enabled = uci:get("r76s_reboot", id, "enabled") == "1",
         mode = uci:get("r76s_reboot", id, "mode") or "daily",
@@ -30,9 +31,22 @@ local function system_clock()
     return os.date("%Y-%m-%d %H:%M:%S %Z")
 end
 
+local function exact_date(date,hour,minute)
+    if type(date)~="string" then return nil end
+    local y,m,d=date:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)$")
+    if not y or tonumber(y)<2026 or tonumber(y)>2099 then return nil end
+    local stamp=os.time({year=tonumber(y),month=tonumber(m),day=tonumber(d),hour=hour,min=minute,sec=0})
+    if stamp and os.date("%Y-%m-%d %H:%M", stamp)==date..string.format(" %02d:%02d",hour,minute) then return stamp end
+end
+
 local function next_run(data)
     if not data.enabled then return "未启用" end
     local now = os.time()
+    if data.mode=="once" then
+        local stamp=exact_date(data.date,data.hour,data.minute)
+        if not stamp then return "日期无效" end
+        return stamp>now and os.date("%Y-%m-%d %H:%M:%S %Z",stamp) or "已过期"
+    end
     local today = os.date("*t", now)
     for offset = 0, 62 do
         local candidate = os.time({
@@ -47,11 +61,45 @@ local function next_run(data)
     return "无法计算"
 end
 
+local function countdown(fs)
+    local dir="/var/run/r76s-reboot-pending/"
+    if fs.access(dir.."cancel") then return 0 end
+    local remaining=(tonumber(fs.readfile(dir.."deadline")) or 0)-os.time()
+    return remaining>0 and remaining<=60 and remaining or 0
+end
+
+function action_pending()
+    http.header("Cache-Control","no-store")
+    http.prepare_content("application/json")
+    http.write(string.format('{"seconds":%d}',countdown(require "nixio.fs")))
+end
+
+local function history(data,fs)
+    local seconds=tonumber((fs.readfile("/proc/uptime") or ""):match("^(%d+)"))
+    data.uptime=seconds and string.format("%d 天 %02d 小时 %02d 分",math.floor(seconds/86400),
+        math.floor(seconds/3600)%24,math.floor(seconds/60)%60) or "未知"
+    data.started=seconds and fs.access("/var/run/r76s-time-synced")
+        and os.date("%Y-%m-%d %H:%M:%S %Z",os.time()-seconds) or "时间未同步"
+    local boot=(fs.readfile("/proc/sys/kernel/random/boot_id") or ""):match("^([%x%-]+)")
+    local labels={requested="已请求重启",failed="重启命令失败",observed="已观察到后续启动"}
+    local entries={}
+    data.reason="没有可关联的本功能重启请求"
+    for line in (fs.readfile("/etc/r76s/reboot-history") or ""):gmatch("[^\r\n]+") do
+        local stamp,event,slot,id=line:match("^(%d+) (%a+) (%w+) ([%x%-]+)$")
+        if stamp and #stamp<=10 and labels[event] and (slot=="main" or slot=="manual" or slot:match("^plan[2-8]$")) then
+            local source=slot=="manual" and "手动操作" or ("计划 "..(slot=="main" and "1" or slot:sub(-1)))
+            if event=="observed" and id==boot then data.reason="上次请求来自"..source.."，实际复位原因未核实" end
+            table.insert(entries,1,os.date("%Y-%m-%d %H:%M:%S",tonumber(stamp)).."  "..source.."  "..labels[event])
+        end
+    end
+    data.history=#entries>0 and table.concat(entries,"\n") or "暂无重启记录"
+end
+
 local function render(message)
     local data = settings()
     local fs=require "nixio.fs"
-    data.deadline=tonumber(fs.readfile("/var/run/r76s-reboot-pending/deadline")) or 0
-    data.remaining=math.max(0,data.deadline-os.time())
+    data.remaining=countdown(fs)
+    history(data,fs)
     data.events=(fs.readfile("/var/run/r76s-reboot-events") or ""):sub(-1600)
     data.now = system_clock()
     data.timezone = os.date("%Z")
@@ -66,6 +114,7 @@ local function invalid(message)
 end
 
 local function integer(value, minimum, maximum)
+    if type(value)~="string" or not value:match("^%d+$") or #value>2 then return nil end
     local number = tonumber(value)
     if not number or number % 1 ~= 0 or number < minimum or number > maximum then return nil end
     return number
@@ -87,6 +136,7 @@ end
 function index()
     local root = entry({"admin", "system", "r76s_scheduled_reboot"}, call("action_index"), _("定时重启"), 92)
     root.dependent = false
+    entry({"admin","system","r76s_scheduled_reboot","pending"},call("action_pending")).leaf=true
     entry({"admin","system","r76s_scheduled_reboot","cancel"},post("action_cancel")).leaf=true
     entry({"admin", "system", "r76s_scheduled_reboot", "save"}, post("action_save")).leaf = true
     entry({"admin", "system", "r76s_scheduled_reboot", "reboot"}, post("action_reboot")).leaf = true
@@ -113,10 +163,17 @@ function action_save()
     local hour = integer(http.formvalue("hour"), 0, 23)
     local minute = integer(http.formvalue("minute"), 0, 59)
     local weekdays = posted_weekdays()
-    if mode ~= "daily" and mode ~= "weekly" and mode ~= "monthly" then return invalid("模式无效") end
+    if mode ~= "daily" and mode ~= "weekly" and mode ~= "monthly" and mode ~= "once" then return invalid("模式无效") end
     if not hour or not minute then return invalid("小时必须为 0-23，分钟必须为 0-59") end
     if mode == "weekly" and weekdays == "" then return invalid("每周模式至少选择一天") end
+    local date=http.formvalue("date")
+    if mode=="once" then
+        local stamp=exact_date(date,hour,minute)
+        if not stamp then return invalid("请选择有效的指定日期和时间") end
+        if enabled=="1" and stamp<=os.time() then return invalid("指定日期和时间必须晚于当前时间") end
+    end
     if not uci:get("r76s_reboot",id) then uci:section("r76s_reboot","scheduled_reboot",id,{}) end
+    if mode=="once" then uci:set("r76s_reboot",id,"date",date) end
     uci:set("r76s_reboot",id,"monthday",tostring(monthday))
     uci:set("r76s_reboot",id,"enabled",enabled)
     uci:set("r76s_reboot", id, "mode", mode)

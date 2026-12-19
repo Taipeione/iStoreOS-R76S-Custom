@@ -1,15 +1,43 @@
 <%+header%>
 <h2>R76S 定时重启</h2>
-<p>可保存 8 条计划。开机前 10 分钟、时间未同步、系统升级或磁盘操作期间将跳过自动重启。每月没有对应日期时跳过。</p>
+<p>可保存 8 条计划。开机后的前 10 分钟、时间未同步、系统升级或磁盘操作期间将跳过自动重启。当月没有对应日期时跳过。指定日期计划过期后不会在下一年执行。</p>
 <p><% for i=1,8 do local id=i==1 and "main" or "plan"..i %>
 <a class="cbi-button" href="<%=luci.dispatcher.build_url('admin','system','r76s_scheduled_reboot')%>?slot=<%=id%>"><%=data.slot==id and '● ' or ''%>计划 <%=i%></a>
 <% end %></p>
-<% if data.remaining>0 then %>
+<p>系统已运行 <strong><%=luci.util.pcdata(data.uptime)%></strong>，本次启动时间约为 <%=luci.util.pcdata(data.started)%>。</p>
+<p><%=luci.util.pcdata(data.reason)%>。</p>
+<details><summary>跨启动记录（最多 32 条）</summary><pre><%=luci.util.pcdata(data.history)%></pre></details>
+<div id="r76sWarning" role="alert"<%=data.remaining==0 and " hidden" or ""%>>
 <form method="post" action="<%=luci.dispatcher.build_url('admin','system','r76s_scheduled_reboot','cancel')%>">
 <input type="hidden" name="token" value="<%=luci.util.pcdata(luci.dispatcher.context.authtoken)%>" />
 <strong id="r76scount"><%=data.remaining%></strong> 秒后重启 <button type="submit">取消本次重启</button></form>
-<script>setInterval(function(){var n=document.getElementById("r76scount"); n.textContent=Math.max(0,Number(n.textContent)-1)},1000)</script>
-<% end %>
+</div>
+<script>
+(function() {
+  var warning=document.getElementById("r76sWarning"), count=document.getElementById("r76scount");
+  var until=Date.now()+Number(count.textContent)*1000;
+  function show() {
+    var left=Math.max(0,Math.ceil((until-Date.now())/1000));
+    warning.hidden=left===0;
+    count.textContent=left;
+  }
+  async function poll() {
+    try {
+      var state=await fetch("<%=luci.dispatcher.build_url('admin','system','r76s_scheduled_reboot','pending')%>",{cache:"no-store"});
+      if (!state.ok) return;
+      var value=await state.json();
+      if (Number.isInteger(value.seconds) && value.seconds>=0 && value.seconds<=60) {
+        until=Date.now()+value.seconds*1000;
+        show();
+      }
+    } catch (_) {
+      // Keep the last known deadline through brief connection loss.
+    } finally { setTimeout(poll,3000); }
+  }
+  setInterval(show,500);
+  poll();
+})();
+</script>
 <details><summary>本次开机以来的记录</summary><pre><%=luci.util.pcdata(data.events)%></pre></details>
 <p>计划使用路由器系统时区执行，默认关闭。停用后会立即删除本功能创建的 cron 任务。</p>
 <% if data.message and data.message ~= "" then %><div class="alert-message"><%=luci.util.pcdata(data.message)%></div><% end %>
@@ -19,10 +47,11 @@
   <input type="hidden" name="slot" value="<%=data.slot%>" />
   <input type="hidden" name="token" value="<%=luci.util.pcdata(luci.dispatcher.context.authtoken)%>" />
   <div class="cbi-value"><label class="cbi-value-title">定时重启</label><div class="cbi-value-field"><select name="enabled"><option value="0"<%=not data.enabled and ' selected="selected"' or ''%>>关闭</option><option value="1"<%=data.enabled and ' selected="selected"' or ''%>>开启</option></select></div></div>
-  <div class="cbi-value"><label class="cbi-value-title">模式</label><div class="cbi-value-field"><select name="mode"><option value="daily"<%=data.mode == 'daily' and ' selected="selected"' or ''%>>每天</option><option value="weekly"<%=data.mode == 'weekly' and ' selected="selected"' or ''%>>每周</option><option value="monthly"<%=data.mode == 'monthly' and ' selected="selected"' or ''%>>每月</option></select></div></div>
+  <div class="cbi-value"><label class="cbi-value-title">模式</label><div class="cbi-value-field"><select name="mode"><option value="daily"<%=data.mode == 'daily' and ' selected="selected"' or ''%>>每天</option><option value="weekly"<%=data.mode == 'weekly' and ' selected="selected"' or ''%>>每周</option><option value="monthly"<%=data.mode == 'monthly' and ' selected="selected"' or ''%>>每月</option><option value="once"<%=data.mode == 'once' and ' selected="selected"' or ''%>>指定日期（一次）</option></select></div></div>
   <div class="cbi-value"><label class="cbi-value-title">星期（每周模式可多选）</label><div class="cbi-value-field">
     <% local days = {'星期日','星期一','星期二','星期三','星期四','星期五','星期六'}; for i, label in ipairs(days) do local day = i - 1 %><label style="margin-right:1em"><input type="checkbox" name="weekday" value="<%=day%>"<%=data.weekday[day] and ' checked="checked"' or ''%> /> <%=label%></label><% end %>
   </div></div>
+  <div class="cbi-value"><label class="cbi-value-title">指定日期（一次）</label><input type="date" name="date" min="2026-01-01" max="2099-12-31" value="<%=luci.util.pcdata(data.date)%>" /></div>
   <div class="cbi-value"><label class="cbi-value-title">每月日期</label><input type="number" name="monthday" min="1" max="31" value="<%=data.monthday%>" /></div>
   <div class="cbi-value"><label class="cbi-value-title">小时</label><div class="cbi-value-field"><input type="number" name="hour" min="0" max="23" value="<%=data.hour%>" /></div></div>
   <div class="cbi-value"><label class="cbi-value-title">分钟</label><div class="cbi-value-field"><input type="number" name="minute" min="0" max="59" value="<%=data.minute%>" /></div></div>
