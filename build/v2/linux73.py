@@ -74,7 +74,7 @@ def stage_module_inventory(ow):
     path = ow/"include/kernel.mk"
     change(path, "  $(eval $(call KernelPackage/$(1)/$(BOARD)/$(SUBTARGET)))\n",
            """  $(eval $(call KernelPackage/$(1)/$(BOARD)/$(SUBTARGET)))
-  $(if $(and $(R76S_MODULE_AUDIT),$(CONFIG_PACKAGE_kmod-$(1))),$(file >>$(R76S_MODULE_AUDIT),kmod-$(1)|$(strip $(KCONFIG))|$(strip $(call version_filter,$(FILES)))|$(strip $(AUTOLOAD))))
+  $(if $(and $(R76S_MODULE_AUDIT),$(CONFIG_PACKAGE_kmod-$(1))),$(file >>$(R76S_MODULE_AUDIT),kmod-$(1)|$(strip $(KCONFIG))|$(strip $(call version_filter,$(FILES)))|$(strip $(AUTOLOAD))|$(strip $(DEPENDS))))
 """)
     for recipe in ("linux", "mac80211"):
         path = ow/f"package/kernel/{recipe}/Makefile"
@@ -88,6 +88,9 @@ def stage_module_inventory(ow):
     path = ow/"package/kernel/linux/modules/lib.mk"
     change(path, "  KCONFIG:=CONFIG_LIBCRC32C\n  DEPENDS:=+kmod-crypto-crc32c\n  FILES:=$(LINUX_DIR)/lib/libcrc32c.ko\n  AUTOLOAD:=$(call AutoProbe,libcrc32c)",
            "  KCONFIG:=CONFIG_CRC32\n  DEPENDS:=+kmod-crypto-crc32c")
+    path = ow/"package/kernel/linux/modules/netfilter.mk"
+    change(path, "  DEPENDS:=+kmod-nf-conntrack\n  FILES:= $(LINUX_DIR)/net/netfilter/nf_flow_table.ko",
+           "  DEPENDS:=+kmod-nf-conntrack +kmod-nft-core\n  FILES:= $(LINUX_DIR)/net/netfilter/nf_flow_table.ko")
     path = ow/"include/netfilter.mk"
     change(path, "$(eval $(if $(NF_KMOD),$(call nf_add,NF_LOG6,CONFIG_NF_LOG_IPV6, $(P_V6)nf_log_ipv6,lt 5.13),))",
            "KCONFIG_NF_LOG6:=CONFIG_NF_LOG_SYSLOG")

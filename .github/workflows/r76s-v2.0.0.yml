@@ -346,7 +346,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential bison flex gawk gettext git libncurses-dev \
             libssl-dev libelf-dev python3 python3-distutils rsync unzip \
-            wget xsltproc zlib1g-dev file ccache time swig python3-pyelftools squashfs-tools e2fsprogs
+            wget xsltproc zlib1g-dev file ccache time swig python3-pyelftools squashfs-tools e2fsprogs zstd
 
       - name: Restore OpenWrt download and compiler cache
         uses: actions/cache@v4
@@ -358,8 +358,23 @@ jobs:
           restore-keys: |
             r76s-v2.0.0-${{ runner.os }}-
 
+      - name: Identify toolchain cache environment
+        id: toolchain-key
+        run: |
+          printf '%s\n' "${ImageVersion:-unknown}" "$RUNNER_TEMP/openwrt" "$(uname -m)" |
+            sha256sum | awk '{print "environment=" $1}' >> "$GITHUB_OUTPUT"
+
+      - name: Restore exact toolchain cache
+        id: toolchain-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/r76s-toolchain-cache
+          key: r76s-toolchain-v1-${{ steps.toolchain-key.outputs.environment }}-${{ hashFiles('config/R76S-V2.config', 'config/r76s-v2-sources.lock.json', 'build/v2/**', '.github/workflows/r76s-v2.0.0.yml') }}
+
       - name: Build official OpenWrt firmware
+        id: build
         env:
+          TOOLCHAIN_CACHE_HIT: ${{ steps.toolchain-cache.outputs.cache-hit }}
           R76S_ROOT_PASSWORD_HASH: ${{ secrets.R76S_ROOT_PASSWORD_HASH }}
         run: |
           set -Eeuo pipefail
@@ -456,8 +471,28 @@ jobs:
           grep -Fx 'CONFIG_PACKAGE_python3=y' .config
           grep -Fx 'CONFIG_PACKAGE_kmod-gpio-button-hotplug=y' .config
           python3 "$GITHUB_WORKSPACE/scripts/r76s_plugin_audit.py" --config .config
+          cache_dir="$RUNNER_TEMP/r76s-toolchain-cache"
+          if [ "$TOOLCHAIN_CACHE_HIT" = true ] && [ -f "$cache_dir/root" ] &&
+             [ "$(cat "$cache_dir/root")" = "$PWD" ]; then
+            tar --zstd -xf "$cache_dir/toolchain.tar.zst"
+            # The exact source/configuration and runner environment are part of
+            # the cache key. Refresh only host/toolchain stamps after checkout.
+            find staging_dir/host/stamp -maxdepth 1 -name '.tools_compile*' -exec touch {} +
+            find staging_dir/toolchain-*/stamp -maxdepth 1 -name '.toolchain_compile*' -exec touch {} +
+            echo 'TOOLCHAIN_CACHE=HIT'
+          else
+            echo 'TOOLCHAIN_CACHE=MISS'
+          fi
           echo 'BUILD_STAGE=toolchain-and-linux'
           make -j"$R76S_JOBS" V=s prepare
+          if [ "$TOOLCHAIN_CACHE_HIT" != true ]; then
+            mkdir -p "$cache_dir"
+            test -d staging_dir/host
+            compgen -G 'staging_dir/toolchain-*' > /dev/null
+            tar --zstd -cf "$cache_dir/toolchain.tar.zst" staging_dir/host staging_dir/toolchain-*
+            printf '%s' "$PWD" > "$cache_dir/root"
+            echo 'toolchain-ready=true' >> "$GITHUB_OUTPUT"
+          fi
           echo 'BUILD_STAGE=gpio-button-hotplug'
           make -j"$R76S_JOBS" V=s package/kernel/gpio-button-hotplug/compile
           gpio=(build_dir/target-*/linux-rockchip_armv8/gpio-button-hotplug/gpio-button-hotplug.ko)
@@ -549,6 +584,13 @@ jobs:
           cp "$BUILD_LOG" "$RELEASE/build.log"
           (cd "$RELEASE" && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
           ccache --show-stats || true
+
+      - name: Save exact toolchain cache
+        if: always() && steps.build.outputs.toolchain-ready == 'true' && steps.toolchain-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/r76s-toolchain-cache
+          key: ${{ steps.toolchain-cache.outputs.cache-primary-key }}
 
       - name: Upload cloud build evidence
         if: always()

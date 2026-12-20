@@ -31,9 +31,17 @@ def inspect(kernel, selected, inventory, defer_external=False):
              (kernel/"modules.order").read_text().splitlines()}
     builtin = set((kernel/"modules.builtin").read_text().splitlines())
     built_names = {normalize(Path(p).name) for p in builtin}
-    lines = [line.split("|", 3) for line in inventory.read_text().splitlines()]
+    lines = []
+    for line in inventory.read_text().splitlines():
+        fields = line.split("|")
+        if len(fields) == 4:
+            fields.append("")
+        if len(fields) != 5:
+            raise ValueError("invalid inventory record: "+line)
+        lines.append(fields)
+
     external_roots = set()
-    for _, _, files, _ in lines:
+    for _, _, files, _, _ in lines:
         for raw in files.split():
             match = re.match(r"(.*/backports-[^/]+)/", raw)
             if match:
@@ -43,10 +51,19 @@ def inspect(kernel, selected, inventory, defer_external=False):
         for root in external_roots:
             external_names.update(normalize(p.name) for p in root.rglob("*.ko"))
     rows, seen, problems = [], set(), []
-    for package, symbols, files, autoload in lines:
+    package_dependencies = {}
+    for package, symbols, files, autoload, depends in lines:
         if package not in packages or package in seen:
             continue
         seen.add(package)
+        # OpenWrt accepts both plain and '+' dependencies, and conditional forms.
+        enabled = set(re.findall(r"^CONFIG_([\w-]+)=[ym]$", selected.read_text(), re.M))
+        direct = set(re.findall(r"(?:^|\s)\+?(kmod-[\w-]+)(?=\s|$)", depends))
+        for condition, dep in re.findall(r"(?:^|\s)\+(\([^)]*\)|[\w-]+):(kmod-[\w-]+)(?=\s|$)", depends):
+            alternatives = condition.strip("()").split("||")
+            if any(c in enabled or c == "IPV6" for c in alternatives):
+                direct.add(dep)
+        package_dependencies[package] = direct
         settings = {}
         for symbol in symbols.split():
             key = symbol.split("=")[0]
@@ -110,6 +127,32 @@ def inspect(kernel, selected, inventory, defer_external=False):
         if package in packages and not any(r["package"] == owner and r["status"] in ("PASS", "BUILTIN") for r in rows):
             rows.append(dict(package=package, status="DEPENDENCY_MISSING", repaired=False,
                              reason="shared implementation package missing: "+owner))
+    # A module can exist in the build and still fail APK dependency checks.
+    owners = {}
+    for row in rows:
+        if row["status"] in ("PASS", "DEFERRED"):
+            name = normalize(Path(row.get("original") or "").name)
+            owners.setdefault(name, set()).add(row["package"])
+    def reachable(package):
+        visited, pending = set(), [package]
+        while pending:
+            current = pending.pop()
+            if current in visited:
+                continue
+            visited.add(current)
+            pending.extend(package_dependencies.get(current, set()) - visited)
+        return visited
+    for row in rows:
+        if row["status"] != "PASS":
+            continue
+        available = reachable(row["package"])
+        missing = [dep for dep in row.get("dependencies", [])
+                   if normalize(dep) not in built_names and
+                   not (owners.get(normalize(dep), set()) & available)]
+        if missing:
+            row.update(status="DEPENDENCY_MISSING", repaired=False,
+                       reason="no package dependency for "+", ".join(missing),
+                       fix="Add dependency on the package providing the module")
     required = {"kmod-nf-ipt": ("IP_NF_IPTABLES_LEGACY", "ip_tables"),
                 "kmod-nf-ipt6": ("IP6_NF_IPTABLES_LEGACY", "ip6_tables")}
     for package, (symbol, module) in required.items():

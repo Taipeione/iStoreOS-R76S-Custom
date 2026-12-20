@@ -66,6 +66,23 @@ class ModuleAuditTests(unittest.TestCase):
             self.assertEqual(result["rows"][-1]["status"], "DEPENDENCY_MISSING")
             self.assertEqual(result["failures"], 1)
 
+    def test_module_package_dependencies_are_required(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/".config").write_text("")
+            (root/"modules.order").write_text("a.o\nb.o\n")
+            (root/"modules.builtin").write_text("")
+            for name, deps in (("a", "b"), ("b", "")):
+                (root/(name+".ko")).write_bytes(
+                    b"\x7fELF\x02"+bytes(13)+b"\xb7\x00vermagic=7.3.9 SMP\0depends="+deps.encode()+b"\0")
+            selected = root/"selected"
+            selected.write_text("CONFIG_PACKAGE_kmod-a=y\nCONFIG_PACKAGE_kmod-b=y\n")
+            inventory = root/"inventory"
+            inventory.write_text(f"kmod-a||{root}/a.ko||\nkmod-b||{root}/b.ko||\n")
+            self.assertEqual(audit.inspect(root, selected, inventory)["failures"], 1)
+            inventory.write_text(f"kmod-a||{root}/a.ko||kmod-b\nkmod-b||{root}/b.ko||\n")
+            self.assertEqual(audit.inspect(root, selected, inventory)["failures"], 0)
+
     def test_missing_inventory_is_blocked(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)
