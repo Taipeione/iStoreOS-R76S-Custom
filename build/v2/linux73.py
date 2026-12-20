@@ -69,6 +69,18 @@ def check_gpio(ow):
         raise ValueError('Incomplete gpio-button-hotplug Linux 7.3 port')
 
 
+def stage_module_inventory(ow):
+    # Capture the same expanded FILES and KCONFIG used by OpenWrt packaging.
+    path = ow/"include/kernel.mk"
+    change(path, "  $(eval $(call KernelPackage/$(1)/$(BOARD)/$(SUBTARGET)))\n",
+           """  $(eval $(call KernelPackage/$(1)/$(BOARD)/$(SUBTARGET)))
+  $(if $(and $(R76S_MODULE_AUDIT),$(CONFIG_PACKAGE_kmod-$(1))),$(file >>$(R76S_MODULE_AUDIT),kmod-$(1)|$(strip $(KCONFIG))|$(strip $(call version_filter,$(FILES)))|$(strip $(AUTOLOAD))))
+""")
+    path = ow/"package/kernel/linux/Makefile"
+    with path.open("a") as f:
+        f.write("\n.PHONY: r76s-module-inventory\nr76s-module-inventory:\n\t@:\n")
+
+
 def stage(ow, rescue=False):
     rev = subprocess.check_output(['git','rev-parse','HEAD'], cwd=ow, text=True).strip()
     if rev != LOCK['openwrt']['commit']:
@@ -83,6 +95,8 @@ def stage(ow, rescue=False):
     cfg = rock/'armv8/config-7.3'
     change(cfg, '# CONFIG_ROCKCHIP_SARADC is not set', 'CONFIG_ROCKCHIP_SARADC=y')
     change(generic/'config-7.3', '# CONFIG_NETFILTER_NETLINK is not set', 'CONFIG_NETFILTER_NETLINK=y')
+    change(generic/'config-7.3', '# CONFIG_NETFILTER_XTABLES is not set',
+           'CONFIG_NETFILTER_XTABLES_LEGACY=y\n# CONFIG_NETFILTER_XTABLES is not set')
     # Since nfnetlink.o is linked into netfilter.o, it cannot be a standalone ko.
     change(ow/'include/netfilter.mk',
            '$(eval $(call nf_add,NFNETLINK,CONFIG_NETFILTER_NETLINK, $(P_XT)nfnetlink))',
@@ -90,6 +104,7 @@ def stage(ow, rescue=False):
     if not rescue:
         stage_revision(ow)
         stage_atm(ow)
+        stage_module_inventory(ow)
         subprocess.run(['git', 'apply', str(ROOT/'build/v2/openwrt-linux73.patch')], cwd=ow, check=True)
         check_gpio(ow)
     for key, numbers in PATCHES.items():

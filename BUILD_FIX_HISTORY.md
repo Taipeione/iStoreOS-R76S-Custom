@@ -70,3 +70,11 @@ HARDWARE BOOT TESTED: NOT TESTED
 [Run 50576088894](https://github.com/Taipeione/iStoreOS-R76S-Custom/actions/runs/50576088894) 基于 5f55b7b。已下载完整日志并验证 ZIP。GPIO 检查通过，随后内核包打包首次失败，旧路径 lib/crc16.ko 不存在。Linux 7.3.9 的 CRC16 位于 lib/crc/crc16.ko。修复路径并增加双镜像检查。PPPoE 与完整镜像尚未完成。
 
 HARDWARE BOOT TESTED: NOT TESTED
+
+## 第 50 轮
+
+[Run 50582649857](https://github.com/Taipeione/iStoreOS-R76S-Custom/actions/runs/50582649857) 完整日志已下载并通过 ZIP 校验。GPIO 检查通过后，首次失败为 ip_tables.ko 缺失。Linux 7.3.9 的 Makefile 用 IP_NF_IPTABLES_LEGACY 控制该模块，IPv6 同理。原规则仅检查父配置。修复父配置与 legacy 模块映射，启用内核 legacy 支持以保留 iptables 功能。
+
+新增内核模块预检，读取 OpenWrt 展开的选中包规则、最终内核配置、modules.order、modules.builtin、模块 ELF 和 ABI。报告汇总异常并阻止后续打包，保留诊断产物。工具链和下载缓存键增加源码锁及移植脚本哈希。新镜像尚未生成，实机尚未测试。
+
+HARDWARE BOOT TESTED: NOT TESTED

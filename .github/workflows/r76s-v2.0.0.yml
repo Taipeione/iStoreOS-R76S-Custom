@@ -354,7 +354,7 @@ jobs:
           path: |
             ${{ runner.temp }}/openwrt-dl
             ~/.cache/ccache
-          key: r76s-v2.0.0-${{ runner.os }}-${{ hashFiles('config/R76S-V2.config', 'config/feeds-v2.conf') }}
+          key: r76s-v2.0.0-${{ runner.os }}-${{ hashFiles('config/R76S-V2.config', 'config/feeds-v2.conf', 'config/r76s-v2-sources.lock.json', 'build/v2/**') }}
           restore-keys: |
             r76s-v2.0.0-${{ runner.os }}-
 
@@ -465,6 +465,18 @@ jobs:
           test -s "${gpio[0]}"
           grep -aFq 'vermagic=7.3.9 ' "${gpio[0]}"
           echo 'GPIO_BUTTON_HOTPLUG=PASS kernel=7.3.9'
+          echo 'BUILD_STAGE=kernel-module-preflight'
+          kernel=(build_dir/target-*/linux-rockchip_armv8/linux-7.3.9)
+          test "${#kernel[@]}" -eq 1
+          test -s "${kernel[0]}/modules.order"
+          export R76S_MODULE_AUDIT="$RUNNER_TEMP/kernel-module-inventory"
+          : > "$R76S_MODULE_AUDIT"
+          make -r -C package/kernel/linux OPENWRT_BUILD=1 TOPDIR="$PWD" BOARD=rockchip SUBTARGET=armv8 KERNEL_PATCHVER=7.3 LINUX_VERSION=7.3.9 r76s-module-inventory
+          test -s "$R76S_MODULE_AUDIT"
+          python3 "$GITHUB_WORKSPACE/scripts/r76s-kernel-module-audit.py" \
+            "${kernel[0]}" .config "$R76S_MODULE_AUDIT" "$RUNNER_TEMP/kernel-audit"
+          unset R76S_MODULE_AUDIT
+          cp "$RUNNER_TEMP/kernel-audit/"* "$RELEASE/"
           echo 'BUILD_STAGE=kernel-module-packages'
           make -j"$R76S_JOBS" V=s package/kernel/linux/compile
           for name in lib-raid6 lib-xor lib-crc-ccitt fs-btrfs; do
@@ -537,6 +549,7 @@ jobs:
           path: |
             ${{ runner.temp }}/release/R76S-V2.0.0
             ${{ runner.temp }}/cloud-build.log
+            ${{ runner.temp }}/kernel-audit
           if-no-files-found: warn
           retention-days: 30
 
