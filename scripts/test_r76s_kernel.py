@@ -91,7 +91,7 @@ class KernelTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"gpio-button-hotplug"):
                 audit.inspect_root(Path(tmp))
             (d/"gpio-button-hotplug.ko").write_bytes(blob)
-            for name in ("raid6_pq", "xor", "crc-ccitt", "btrfs", "nf_conntrack_netlink"):
+            for name in ("raid6_pq", "xor", "crc-ccitt", "crc16", "btrfs", "nf_conntrack_netlink"):
                 with self.assertRaisesRegex(ValueError,"missing "+name):
                     audit.inspect_root(Path(tmp))
                 (d/(name+".ko")).write_bytes(blob)
@@ -204,7 +204,7 @@ class KernelTests(unittest.TestCase):
             blob = bytes.fromhex("7f454c4602")+bytes(13)+bytes.fromhex("b700")+b"vermagic=7.3.9 SMP"
             (d/"r8169.ko").write_bytes(blob)
             (d/"gpio-button-hotplug.ko").write_bytes(blob)
-            for name in ("raid6_pq", "xor", "crc-ccitt", "btrfs", "nf_conntrack_netlink"):
+            for name in ("raid6_pq", "xor", "crc-ccitt", "crc16", "btrfs", "nf_conntrack_netlink"):
                 (d/(name+".ko")).write_bytes(blob)
             self.assertEqual(audit.inspect_root(root,"y"),sorted(p.stem for p in d.iterdir()))
             with self.assertRaises(ValueError):

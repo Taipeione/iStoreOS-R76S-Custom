@@ -64,3 +64,9 @@ HARDWARE BOOT TESTED: NOT TESTED
 - 显式选择 Btrfs，在 PPP 前单独构建内核模块包并检查四个 APK。双镜像审计增加对应的清单、ARM64 模块和内核版本检查。云端重新打包和入镜结果待验证。
 
 HARDWARE BOOT TESTED: NOT TESTED
+
+## 第 49 轮
+
+[Run 50576088894](https://github.com/Taipeione/iStoreOS-R76S-Custom/actions/runs/50576088894) 基于 5f55b7b。已下载完整日志并验证 ZIP。GPIO 检查通过，随后内核包打包首次失败，旧路径 lib/crc16.ko 不存在。Linux 7.3.9 的 CRC16 位于 lib/crc/crc16.ko。修复路径并增加双镜像检查。PPPoE 与完整镜像尚未完成。
+
+HARDWARE BOOT TESTED: NOT TESTED

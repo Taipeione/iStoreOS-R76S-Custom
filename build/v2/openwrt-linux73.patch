@@ -293,3 +293,10 @@ Package Linux 7.3 library modules including built-in ARM64 implementations.
    AUTOLOAD:=$(call AutoProbe,xor)
 -endif
  endef
+--- a/package/kernel/linux/modules/lib.mk
++++ b/package/kernel/linux/modules/lib.mk
+@@ -73,3 +73,3 @@
+   KCONFIG:=CONFIG_CRC16
+-  FILES:=$(LINUX_DIR)/lib/crc16.ko
++  FILES:=$(LINUX_DIR)/lib/crc/crc16.ko
+   AUTOLOAD:=$(call AutoLoad,20,crc16,1)

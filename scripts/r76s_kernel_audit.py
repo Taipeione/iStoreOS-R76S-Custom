@@ -130,7 +130,7 @@ def inspect_root(root, phy="m"):
     need("r8169" in drivers, "missing r8169")
     need("gpio-button-hotplug" in drivers, "missing gpio-button-hotplug")
     need(("realtek" in drivers) == (phy=="m"), "wrong Realtek PHY packaging")
-    for name in ("raid6_pq", "xor", "crc-ccitt", "btrfs", "nf_conntrack_netlink"):
+    for name in ("raid6_pq", "xor", "crc-ccitt", "crc16", "btrfs", "nf_conntrack_netlink"):
         need(name in drivers, "missing " + name)
     return sorted(drivers)
 
