@@ -1,0 +1,35 @@
+--- a/net/wireless/core.c
++++ b/net/wireless/core.c
+@@ -1761,7 +1761,7 @@
+ 		return NOTIFY_DONE;
+ 	}
+ 
+-	wireless_nlevent_flush();
++	wireless_nlevent_flush(dev_net(dev));
+ 
+ 	return NOTIFY_OK;
+ }
+--- a/net/wireless/sysfs.c
++++ b/net/wireless/sysfs.c
+@@ -9,6 +9,7 @@
+  */
+ 
+ #include <linux/device.h>
++#include <linux/hex.h>
+ #include <linux/module.h>
+ #include <linux/netdevice.h>
+ #include <linux/nl80211.h>
+@@ -154,11 +155,11 @@
+ #define WIPHY_PM_OPS NULL
+ #endif
+ 
+-static const void *wiphy_namespace(const struct device *d)
++static const struct ns_common *wiphy_namespace(const struct device *d)
+ {
+ 	struct wiphy *wiphy = container_of(d, struct wiphy, dev);
+ 
+-	return wiphy_net(wiphy);
++	return to_ns_common(wiphy_net(wiphy));
+ }
+ 
+ struct class ieee80211_class = {

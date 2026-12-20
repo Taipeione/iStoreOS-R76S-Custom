@@ -10,7 +10,7 @@ LOCK = json.loads((ROOT/'config/r76s-v2-sources.lock.json').read_text())
 PORT = LOCK['linux']
 # Ordered OpenWrt deltas. Do not replay 6.12 SoC/DTS backports over native 7.3.
 PATCHES = {
-    'generic/pending': '205 600 610 630 640 641 655 670 671 683 690 700',
+    'generic/pending': '205 600 610 630 640 641 655 670 671 683 690 700 731',
     'generic/hack': '205 249 253 600 610 645 650 661 820 910 911 920',
     'rockchip/patches': '136',
 }
@@ -80,6 +80,8 @@ def stage_module_inventory(ow):
         path = ow/f"package/kernel/{recipe}/Makefile"
         with path.open("a") as f:
             f.write("\n.PHONY: r76s-module-inventory\nr76s-module-inventory:\n\t@:\n")
+    wireless = ow/"package/kernel/mac80211/patches/subsys"
+    shutil.copyfile(ROOT/"build/v2/backports-linux73.patch", wireless/"999-r76s-linux73.patch")
     path = ow/"package/kernel/mac80211/Makefile"
     change(path, "\t$(call Build/Compile/kmod)\nendef",
            "\t$(call Build/Compile/kmod)\n"
