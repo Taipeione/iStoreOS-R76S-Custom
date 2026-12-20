@@ -33,7 +33,7 @@ def inspect(kernel, selected, inventory, defer_external=False):
     built_names = {normalize(Path(p).name) for p in builtin}
     lines = []
     for line in inventory.read_text().splitlines():
-        fields = line.split("|")
+        fields = line.split("|", 4)
         if len(fields) == 4:
             fields.append("")
         if len(fields) != 5:
