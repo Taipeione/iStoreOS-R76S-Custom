@@ -1,0 +1,50 @@
+<%+header%>
+<% local url=luci.dispatcher.build_url; local esc=luci.util.pcdata %>
+<style>
+#r76clients{max-width:1180px;margin:1rem auto;line-height:1.6}
+#r76clients h2,#r76clients h3{border:0;padding:0;margin:0;color:inherit}
+#r76clients .tools,#r76clients header,#r76clients .actions{display:flex;flex-wrap:wrap;align-items:center;gap:.8rem}
+#r76clients header{justify-content:space-between}
+#r76clients .tools{margin:1.3rem 0}
+#r76clients input,#r76clients select{max-width:100%;min-width:0;width:auto}
+#r76clients input[type=search]{flex:1;min-width:min(220px,100%)}
+#r76list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:1rem}
+#r76list article{border:1px solid #879ba65c;border-radius:16px;padding:1.1rem;overflow-wrap:anywhere}
+#r76list h3{font-size:1.12rem;flex:1}
+#r76list dl{display:grid;grid-template-columns:auto 1fr;gap:.4rem 1rem;margin:1rem 0;font-size:.93rem}
+#r76list dt{opacity:.72;font-weight:400}
+#r76list dd{margin:0;white-space:pre-line;font-variant-numeric:tabular-nums}
+#r76list .online{color:#098677;font-weight:650}
+#r76clients dialog{max-width:min(400px,92%);padding:1.5rem;border:1px solid #879ba65c;border-radius:16px;background:Canvas;color:CanvasText}
+#r76clients dialog::backdrop{background:#061d3280}
+#r76clients label{display:grid;gap:.3rem;margin:1rem 0}
+</style>
+<div id="r76clients" data-base="<%=url('admin','r76s_clients')%>">
+<header><h2>终端管理</h2><strong id="r76summary" role="status">正在读取局域网设备…</strong></header>
+<p>每 15 秒被动采样。近 90 秒内确认可达的设备计为在线，休眠或静默设备可能显示离线。仅有租约或缓存的设备列为待确认。时间和时长从本次服务启动后开始统计，时钟同步前不显示日期。</p>
+<div class="tools">
+<input type="search" id="r76filter" placeholder="搜索名称、地址、接口或厂商" aria-label="搜索终端">
+<select id="r76presence" aria-label="在线状态"><option value="">全部状态</option><option value="online">在线</option><option value="offline">离线</option><option value="unknown">待确认</option></select>
+<select id="r76group" aria-label="设备分组"><option value="">全部分组</option></select>
+</div>
+<div id="r76list"></div>
+<dialog id="r76edit" aria-labelledby="r76heading">
+<form id="r76form" method="post" action="<%=url('admin','r76s_clients','save')%>">
+<h3 id="r76heading">编辑终端</h3>
+<input type="hidden" name="token" value="<%=esc(luci.dispatcher.context.authtoken)%>">
+<input type="hidden" name="mac">
+<label>显示名称<input name="alias" maxlength="32" placeholder="留空使用主机名"></label>
+<label>家庭成员或设备分组<input name="group" maxlength="32" list="r76options" placeholder="选择已有分组或填写新分组"></label>
+<datalist id="r76options"></datalist>
+<label>设备图标<select name="icon">
+<option value="device">通用设备</option><option value="phone">手机</option><option value="computer">电脑</option>
+<option value="tv">电视</option><option value="iot">智能家居</option><option value="nas">存储设备</option>
+</select></label>
+<p id="r76error" role="alert"></p>
+<div class="actions"><button class="cbi-button cbi-button-apply" type="submit">保存</button>
+<button class="cbi-button" type="button" id="r76cancel">取消</button></div>
+</form>
+</dialog>
+</div>
+<script src="<%=resource%>/r76s/clients.js"></script>
+<%+footer%>

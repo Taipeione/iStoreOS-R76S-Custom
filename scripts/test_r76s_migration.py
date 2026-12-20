@@ -30,7 +30,7 @@ class MigrationTests(unittest.TestCase):
         return migration["inspect"](self.path)
 
     def test_allowlist(self):
-        keep=["etc/config/"+s for s in ("network","dhcp","passwall","passwall2","dockerd","r76s_reboot")]
+        keep=["etc/config/"+s for s in ("network","dhcp","passwall","passwall2","dockerd","r76s_reboot","r76s_clients")]
         ignored=["etc/config/uhttpd","etc/opkg/lists","etc/passwd","etc/shadow",
                  "etc/modules.d/r8169","etc/init.d/start","etc/passwall/hook.sh"]
         self.assertEqual(set(self.archive([(n,tarfile.REGTYPE) for n in keep+ignored])),set(keep))

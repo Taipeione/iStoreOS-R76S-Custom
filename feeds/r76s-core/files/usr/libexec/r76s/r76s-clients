@@ -1,0 +1,181 @@
+#!/usr/bin/python3
+"""Passive LAN observations. Only a positive neighbour state confirms presence."""
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import time
+
+RUN = Path("/var/run")
+LIMIT = 512
+HOLD = 90
+INTERVAL = 15
+DEVICE = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,14}")
+
+
+def mac(value):
+    if isinstance(value, str) and re.fullmatch(r"(?:[\da-fA-F]{2}:){5}[\da-fA-F]{2}", value, re.ASCII):
+        if not int(value[:2], 16) & 1 and value != "00:00:00:00:00:00":
+            return value.upper()
+
+
+def vendors(lines):
+    table = {}
+    for line in lines:
+        parts = line.strip().split(None, 1)
+        if len(parts) != 2:
+            continue
+        prefix, _, width = parts[0].partition("/")
+        if width not in ("", "24", "28", "36"):
+            continue
+        size = int(width or "24") // 4
+        key = prefix.replace(":", "").upper()[:size]
+        if len(key) == size and re.fullmatch("[A-F0-9]+", key):
+            table[key] = parts[1][:96]
+    return table
+
+
+def vendor(table, key):
+    if int(key[:2], 16) & 2:
+        return "本地管理地址"
+    key = key.replace(":", "")
+    return next((table[key[:n]] for n in (9, 7, 6) if key[:n] in table), "")
+
+
+def observe(lan, neighbours, leases, fdb, epoch):
+    dev = lan["l3_device"]
+    networks = [ipaddress.ip_network((a["address"], a["mask"]), strict=False)
+                for a in lan.get("ipv4-address", [])]
+    local = {a["address"] for family in ("ipv4-address", "ipv6-address") for a in lan.get(family, [])}
+    rows = {}
+    owners = {}
+
+    def include(key, addr, confirmed=False, host=""):
+        if not key or (key not in rows and len(rows) >= LIMIT):
+            return
+        try:
+            address = ipaddress.ip_address(addr)
+        except ValueError:
+            return
+        if address.is_multicast or address.is_unspecified or address.is_loopback or str(address) in local:
+            return
+        if address.version == 4 and not any(address in net and address not in
+                (net.network_address, net.broadcast_address) for net in networks):
+            return
+        if address in owners and owners[address] != key:
+            return
+        owners[address] = key
+        row = rows.setdefault(key, dict(mac=key, interface=dev, ipv4=[], ipv6=[], host="", confirmed=False))
+        values = row["ipv%d" % address.version]
+        if len(values) < 16 and str(address) not in values:
+            values.append(str(address))
+        row["confirmed"] |= confirmed
+        if host and host != "*" and host.isprintable():
+            row["host"] = host[:63]
+
+    for item in sorted(neighbours, key=lambda x: "REACHABLE" not in x.get("state", [])):
+        states = item.get("state", [])
+        if item.get("dev", dev) != dev or not set(states).intersection(
+                {"REACHABLE", "STALE", "DELAY", "PROBE", "PERMANENT"}):
+            continue
+        include(mac(item.get("lladdr")), item.get("dst", ""), "REACHABLE" in states)
+    for line in leases:
+        fields = line.split()
+        if len(fields) < 4 or not re.fullmatch(r"[0-9]{1,12}", fields[0]) or ":" in fields[2]:
+            continue
+        expiry = int(fields[0])
+        if expiry and epoch and expiry <= epoch:
+            continue
+        include(mac(fields[1]), fields[2], host=fields[3])
+    for entry in fdb:
+        key, port = mac(entry.get("mac")), entry.get("ifname", "")
+        if (key in rows and DEVICE.fullmatch(port) and entry.get("master") == dev
+                and entry.get("state") not in ("permanent", "static")
+                and "self" not in entry.get("flags", [])):
+            rows[key]["interface"] = port
+    return rows
+
+
+def snapshot(previous, observed, now, epoch, table):
+    for key, row in observed.items():
+        old = previous.get(key, {})
+        row["observed"] = now
+        for field in ("first", "last", "since", "seen"):
+            row[field] = old.get(field)
+        if row.pop("confirmed"):
+            if row["seen"] is None or now - row["seen"] > HOLD:
+                row["since"] = now
+            row.update(first=row["first"] or epoch, last=epoch, seen=now)
+        row["vendor"] = vendor(table, key)
+    combined = {**previous, **observed}
+    for row in combined.values():
+        seen = row["seen"]
+        online = seen is not None and now - seen <= HOLD
+        row["status"] = "online" if online else ("offline" if seen is not None else "unknown")
+        row["duration"] = now - row["since"] if online else None
+        if row["observed"] != now:
+            row["ipv4"], row["ipv6"] = [], []
+    ordered = sorted(combined.values(), key=lambda r: (r["seen"] is not None, r["seen"] or 0, r["observed"]), reverse=True)
+    return {r["mac"]: r for r in ordered[:LIMIT] if now - r["observed"] < 86400}
+
+
+def query(*args):
+    return json.loads(subprocess.check_output(args, timeout=3, stderr=subprocess.DEVNULL))
+
+
+def lines(path):
+    try:
+        with Path(path).open(errors="replace") as stream:
+            yield from stream
+    except OSError:
+        return
+
+
+def sample():
+    lan = query("/bin/ubus", "call", "network.interface.lan", "status")
+    dev = lan.get("l3_device", "")
+    if not lan.get("up") or not DEVICE.fullmatch(dev):
+        raise ValueError("LAN unavailable")
+    neighbours = query("/sbin/ip", "-j", "neigh", "show", "dev", dev)
+    fdb = []
+    if Path("/sys/class/net", dev, "bridge").is_dir():
+        try:
+            fdb = query("/usr/sbin/bridge", "-j", "fdb", "show", "br", dev)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+    epoch = int(time.time()) if (RUN / "r76s-time-synced").is_file() else None
+    return observe(lan, neighbours, lines("/tmp/dhcp.leases"), fdb, epoch), epoch
+
+
+def publish(path, data):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w") as f:
+        try:
+            json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+            f.close()
+            os.replace(f.name, path)
+        finally:
+            Path(f.name).unlink(missing_ok=True)
+
+
+def main():
+    table = vendors(lines("/usr/share/quickstart/manuf"))
+    clients = {}
+    while True:
+        try:
+            rows, epoch = sample()
+            now = int(time.clock_gettime(time.CLOCK_BOOTTIME))
+            clients = snapshot(clients, rows, now, epoch, table)
+            publish(RUN / "r76s-clients.json", {"at": now, "clients": list(clients.values())})
+            publish(RUN / "r76s-client-count.json", {
+                "at": now, "online": sum(r["status"] == "online" for r in clients.values())})
+        except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError):
+            # Consumers expire old snapshots. Do not report a failed read as an empty LAN.
+            pass
+        time.sleep(INTERVAL)
+
+
+if __name__ == "__main__":
+    main()

@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-r76s-status
 PKG_VERSION:=1.4.1
-PKG_RELEASE:=7
+PKG_RELEASE:=8
 PKGARCH:=all
 
 include $(INCLUDE_DIR)/package.mk
@@ -30,6 +30,7 @@ define Package/luci-app-r76s-status/install
 	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/model/r76s
 	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/view/r76s_ip_policy
 	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/view/r76s_control
+	$(INSTALL_DATA) ./files/controller/r76s_clients.lua $(1)/usr/lib/lua/luci/controller/r76s_clients.lua
 	$(INSTALL_DATA) ./files/controller/r76s_control.lua $(1)/usr/lib/lua/luci/controller/r76s_control.lua
 	$(CP) ./files/view/r76s_control/* $(1)/usr/lib/lua/luci/view/r76s_control/
 	$(INSTALL_DATA) ./files/controller/r76s_status.lua $(1)/usr/lib/lua/luci/controller/r76s_status.lua

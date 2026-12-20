@@ -97,7 +97,7 @@ def verify(package,key,scope="GPT_PREFLIGHT"):
         return info
 
 
-CONFIGS = ("network","dhcp","firewall","passwall","passwall2","smartdns","r76s_reboot",
+CONFIGS = ("network","dhcp","firewall","passwall","passwall2","smartdns","r76s_reboot","r76s_clients",
            "r76s","r76s_ip_policy","ddns","dockerd","adguardhome","chinadns-ng")
 FILES = ["etc/config/"+n for n in CONFIGS]+["etc/adguardhome.yaml","etc/adguardhome/adguardhome.yaml"]
 RULE_DIRS = ("etc/passwall","etc/passwall2","etc/smartdns")

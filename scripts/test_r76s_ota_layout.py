@@ -38,6 +38,10 @@ def frame(kind):
 
 
 class OTALayoutTests(unittest.TestCase):
+    def test_private_labels_only(self):
+        self.assertIn("etc/config/r76s_clients",gpt.FILES)
+        self.assertFalse(any("var/run" in path for path in gpt.FILES))
+
     def test_partition_contract(self):
         self.assertEqual(gpt.mbr_v2(sector()),"1234abcd-02")
         for idx in (450,454,458,466,470,474,478,510):

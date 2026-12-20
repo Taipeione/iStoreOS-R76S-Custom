@@ -153,6 +153,12 @@ class KernelTests(unittest.TestCase):
             wrapper = root/"etc/rc.d/S99r76s-root-password"
             wrapper.unlink()
             wrapper.symlink_to("../init.d/r76s-root-password")
+            resources = ("usr/share/quickstart/manuf", "usr/lib/lua/luci/controller/r76s_clients.lua",
+                         "usr/lib/lua/luci/view/r76s_control/clients.htm", "www/luci-static/resources/r76s/clients.js")
+            for resource in resources:
+                f = root/resource
+                f.parent.mkdir(parents=True,exist_ok=True)
+                f.write_text(resource)
             image = Path(tmp)/"fixture.img"
             if fs == "ext4":
                 subprocess.run(["mkfs.ext4","-q","-F","-d",root,image,"16M"],check=True)
@@ -160,6 +166,8 @@ class KernelTests(unittest.TestCase):
                 subprocess.run(["mksquashfs",root,image,"-noappend","-no-xattrs","-no-progress","-quiet"],check=True)
             tree = Path(tmp)/"out"
             audit.unpack_root(fs,image,tree)
+            for resource in resources:
+                self.assertEqual((tree/resource).read_text(),resource)
             self.assertEqual(audit.check_login(tree,None),"local_locked")
             meta={"version":{"version":"25.12.6","target":"rockchip/armv8",
                              "revision":"R76S-V2.0.0","board":"friendlyarm_nanopi-r76s"}}

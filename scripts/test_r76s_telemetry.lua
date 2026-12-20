@@ -30,4 +30,12 @@ assert(d.ports.eth1.speed==2500 and d.ports.eth1.rx==123456 and d.ports.eth1.tx=
 assert(d.storage.used==512000 and d.thermal.soc==42.5 and d.soc=="rockchip,rk3576")
 assert(d.kernel=="test" and not d.ota_ready and d.at==51.4)
 assert(#telemetry.cpus("")==0)
+data["/var/run/r76s-client-count.json"]="sample"
+local stats={at=10,online=3}
+package.loaded["luci.jsonc"]={parse=function(v)assert(v=="sample");return stats end}
+assert(telemetry.snapshot().online_clients==3)
+for _,stamp in ipairs({6,52}) do
+    stats.at=stamp
+    assert(telemetry.snapshot().online_clients==nil)
+end
 print("R76S telemetry parser OK")

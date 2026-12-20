@@ -20,7 +20,7 @@ if (setup && en) {
 }
 const links=[
  ['首页','Overview','r76s_home'],['网络管理','Network','network/network'],
- ['终端管理','Clients','status/overview'],['网络服务','Services','services/r76s_control'],
+ ['终端管理','Clients','r76s_clients'],['网络服务','Services','services/r76s_control'],
  ['智能分流','Routing','services/passwall'],['DNS 管理','DNS','services/r76s_ip_policy'],
  ['网络加速','Offloading','network/firewall'],['安全中心','Security','status/r76s_router_security'],
  ['应用商店','Packages','system/package-manager'],['Docker 管理','Docker','services/r76s_docker'],
@@ -100,6 +100,7 @@ function render(d) {
     row(status,'WAN · '+(d.wan.proto||absent),d.wan.up==null?absent:d.wan.up?t('已连接','Online'):t('未连接','Offline'));
     row(status,'WAN IPv4',addr(d.wan.v4));row(status,'WAN IPv6',addr(d.wan6.v6)||absent);
     row(status,'LAN',addr(d.lan.v4));row(status,'DNS',addr(d.wan.dns));row(status,t('连接时长','Connected'),duration(d.wan.seconds));
+    row(status,t('近期在线终端','Recently online'),d.online_clients);
     const sys=section(t('系统资源','System resources'));
     row(sys,t('运行时间','Uptime'),duration(d.uptime));row(sys,t('平均负载','Load'),d.load);
     for(const [label,m] of [[t('内存','Memory'),d.memory],[t('存储','Storage'),d.storage]]){

@@ -13,7 +13,7 @@ import tempfile
 
 MIB = 1024 * 1024
 CONFIG = frozenset(("network dhcp firewall system passwall passwall2 smartdns adguardhome "
-                    "ddns dockerd docker wireguard r76s r76s_reboot r76s_ip_policy chinadns-ng mosdns").split())
+                    "ddns dockerd docker wireguard r76s r76s_reboot r76s_clients r76s_ip_policy chinadns-ng mosdns").split())
 APP = frozenset(("etc/adguardhome.yaml", "etc/adguardhome/adguardhome.yaml", "etc/AdGuardHome.yaml"))
 RULE_DIRS = ("etc/passwall/", "etc/passwall2/", "etc/smartdns/", "etc/mosdns/")
 

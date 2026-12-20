@@ -153,6 +153,10 @@ jobs:
         run: |
           set -Eeuo pipefail
           lua5.1 scripts/test_r76s_telemetry.lua
+          sh -n feeds/r76s-core/files/etc/init.d/r76s-clients
+          lua5.1 scripts/test_r76s_clients.lua
+          node scripts/test_r76s_clients.js
+          python3 -m unittest scripts.test_r76s_clients
           lua5.1 scripts/test_r76s_login.lua
           lua5.1 scripts/test_r76s_docker.lua
           sh -n files/etc/init.d/r76s-root-password

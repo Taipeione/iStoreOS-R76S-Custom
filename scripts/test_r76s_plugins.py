@@ -69,6 +69,9 @@ class PluginTests(unittest.TestCase):
                 return f
             put("lib/apk/db/installed", self.db.encode())
             for path in ("usr/libexec/r76s/r76s-ota", "usr/libexec/r76s/gpt.py",
+                         "usr/libexec/r76s/r76s-clients", "etc/init.d/r76s-clients", "usr/sbin/bridge",
+                         "usr/share/quickstart/manuf", "usr/lib/lua/luci/controller/r76s_clients.lua",
+                         "usr/lib/lua/luci/view/r76s_control/clients.htm", "www/luci-static/resources/r76s/clients.js",
                          "usr/libexec/r76s/r76s-scheduled-reboot", "etc/init.d/quickstart"):
                 put(path, b"fixture")
             installer = put("bin/is-opkg", store.LOCAL_APK.encode())
@@ -82,6 +85,9 @@ class PluginTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "autostart"):
                 audit.check_image(root, self.manifest)
             start.unlink()
+            with self.assertRaisesRegex(ValueError, "sampler startup"):
+                audit.check_image(root, self.manifest)
+            (root/"etc/rc.d/S96r76s-clients").symlink_to("../init.d/r76s-clients")
             evidence = audit.check_image(root, self.manifest)
             pins = json.loads((audit.ROOT / "config/r76s-v2-sources.lock.json").read_text())["management_sources"]
             images = dict(ext4=evidence, squashfs=evidence)

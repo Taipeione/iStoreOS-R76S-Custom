@@ -141,7 +141,9 @@ def unpack_root(fs, part, root):
     else:
         run(["e2fsck","-fn",part],check=True)
         root.mkdir()
-        for folder in ("lib","etc","bin","usr/sbin","usr/lib/docker","usr/lib/pppd","usr/libexec","usr/share/r76s"):
+        for folder in ("lib","etc","bin","usr/sbin","usr/lib/docker","usr/lib/pppd","usr/libexec","usr/share/r76s",
+                       "usr/share/quickstart","usr/lib/lua/luci/controller","usr/lib/lua/luci/view/r76s_control",
+                       "www/luci-static/resources/r76s"):
             parent = (root/folder).parent
             parent.mkdir(exist_ok=True,parents=True)
             run(["debugfs","-R","rdump /"+folder+" "+str(parent),part],check=True)

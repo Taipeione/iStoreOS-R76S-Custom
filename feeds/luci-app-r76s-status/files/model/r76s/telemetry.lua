@@ -86,6 +86,12 @@ function M.snapshot()
         end
     end
     r.at=tonumber(read("/proc/uptime"):match("^[%d%.]+"))
+    local count=read("/var/run/r76s-client-count.json")
+    if count~="" then
+        local obj=require("luci.jsonc").parse(count)
+        if type(obj)=="table" and type(obj.at)=="number" and r.at and r.at>=obj.at and r.at-obj.at<=45
+            and type(obj.online)=="number" then r.online_clients=obj.online end
+    end
     return r
 end
 return M
