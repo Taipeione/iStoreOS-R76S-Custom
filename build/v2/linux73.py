@@ -76,9 +76,24 @@ def stage_module_inventory(ow):
            """  $(eval $(call KernelPackage/$(1)/$(BOARD)/$(SUBTARGET)))
   $(if $(and $(R76S_MODULE_AUDIT),$(CONFIG_PACKAGE_kmod-$(1))),$(file >>$(R76S_MODULE_AUDIT),kmod-$(1)|$(strip $(KCONFIG))|$(strip $(call version_filter,$(FILES)))|$(strip $(AUTOLOAD))))
 """)
-    path = ow/"package/kernel/linux/Makefile"
-    with path.open("a") as f:
-        f.write("\n.PHONY: r76s-module-inventory\nr76s-module-inventory:\n\t@:\n")
+    for recipe in ("linux", "mac80211"):
+        path = ow/f"package/kernel/{recipe}/Makefile"
+        with path.open("a") as f:
+            f.write("\n.PHONY: r76s-module-inventory\nr76s-module-inventory:\n\t@:\n")
+    path = ow/"package/kernel/mac80211/Makefile"
+    change(path, "\t$(call Build/Compile/kmod)\nendef",
+           "\t$(call Build/Compile/kmod)\n"
+           '\tif [ -n "$$R76S_AUDIT_SCRIPT" ]; then python3 "$$R76S_AUDIT_SCRIPT" "$$R76S_AUDIT_KERNEL" "$$R76S_AUDIT_CONFIG" "$$R76S_MODULE_AUDIT" "$$R76S_AUDIT_OUTPUT"; fi\nendef')
+    # These legacy names now share the syslog and CRC32 implementations.
+    path = ow/"package/kernel/linux/modules/lib.mk"
+    change(path, "  KCONFIG:=CONFIG_LIBCRC32C\n  DEPENDS:=+kmod-crypto-crc32c\n  FILES:=$(LINUX_DIR)/lib/libcrc32c.ko\n  AUTOLOAD:=$(call AutoProbe,libcrc32c)",
+           "  KCONFIG:=CONFIG_CRC32\n  DEPENDS:=+kmod-crypto-crc32c")
+    path = ow/"include/netfilter.mk"
+    change(path, "$(eval $(if $(NF_KMOD),$(call nf_add,NF_LOG6,CONFIG_NF_LOG_IPV6, $(P_V6)nf_log_ipv6,lt 5.13),))",
+           "KCONFIG_NF_LOG6:=CONFIG_NF_LOG_SYSLOG")
+    path = ow/"package/kernel/linux/modules/netfilter.mk"
+    change(path, "  FILES:=$(foreach mod,$(NF_LOG6-m),$(LINUX_DIR)/net/$(mod).ko)\n  AUTOLOAD:=$(call AutoProbe,$(notdir $(NF_LOG6-m)))",
+           "  # IPv6 logging is provided by kmod-nf-log on Linux 7.3.")
 
 
 def stage(ow, rescue=False):

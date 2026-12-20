@@ -33,6 +33,39 @@ class ModuleAuditTests(unittest.TestCase):
             module.write_bytes(b"bad")
             self.assertEqual(audit.inspect(kernel, config, inventory)["failures"], 2)
 
+    def test_external_modules_are_required_after_compilation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            kernel = root/"linux-7.3.9"
+            kernel.mkdir()
+            (kernel/".config").write_text("")
+            (kernel/"modules.order").write_text("")
+            (kernel/"modules.builtin").write_text("")
+            selected = root/"selected"
+            selected.write_text("CONFIG_PACKAGE_kmod-cfg80211=y\n")
+            module = root/"backports-6.18.55/net/cfg80211.ko"
+            inventory = root/"inventory"
+            inventory.write_text(f"kmod-cfg80211||{module}|cfg80211\n")
+            self.assertEqual(audit.inspect(kernel, selected, inventory, True)["rows"][0]["status"], "DEFERRED")
+            self.assertEqual(audit.inspect(kernel, selected, inventory)["failures"], 1)
+            module.parent.mkdir(parents=True)
+            module.write_bytes(b"\x7fELF\x02"+bytes(13)+b"\xb7\x00vermagic=7.3.9 SMP\0depends=\0")
+            self.assertEqual(audit.inspect(kernel, selected, inventory)["failures"], 0)
+
+    def test_shared_implementation_requires_owner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/".config").write_text("CONFIG_NF_LOG_SYSLOG=m\n")
+            (root/"modules.order").write_text("")
+            (root/"modules.builtin").write_text("")
+            selected = root/"selected"
+            selected.write_text("CONFIG_PACKAGE_kmod-nf-log6=y\n")
+            inventory = root/"inventory"
+            inventory.write_text("kmod-nf-log6|CONFIG_NF_LOG_SYSLOG||\n")
+            result = audit.inspect(root, selected, inventory)
+            self.assertEqual(result["rows"][-1]["status"], "DEPENDENCY_MISSING")
+            self.assertEqual(result["failures"], 1)
+
     def test_missing_inventory_is_blocked(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)

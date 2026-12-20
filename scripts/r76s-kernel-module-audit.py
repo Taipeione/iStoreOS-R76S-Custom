@@ -23,7 +23,7 @@ def config(path):
     return values
 
 
-def inspect(kernel, selected, inventory):
+def inspect(kernel, selected, inventory, defer_external=False):
     cfg = config(kernel/".config")
     packages = set(re.findall(r"^CONFIG_PACKAGE_(kmod-[\w-]+)=y$", selected.read_text(), re.M))
     # Kbuild records .o paths in modules.order on Linux 7.3.
@@ -31,9 +31,19 @@ def inspect(kernel, selected, inventory):
              (kernel/"modules.order").read_text().splitlines()}
     builtin = set((kernel/"modules.builtin").read_text().splitlines())
     built_names = {normalize(Path(p).name) for p in builtin}
+    lines = [line.split("|", 3) for line in inventory.read_text().splitlines()]
+    external_roots = set()
+    for _, _, files, _ in lines:
+        for raw in files.split():
+            match = re.match(r"(.*/backports-[^/]+)/", raw)
+            if match:
+                external_roots.add(Path(match[1]))
+    external_names = set()
+    if not defer_external:
+        for root in external_roots:
+            external_names.update(normalize(p.name) for p in root.rglob("*.ko"))
     rows, seen, problems = [], set(), []
-    for line in inventory.read_text().splitlines():
-        package, symbols, files, autoload = line.split("|", 3)
+    for package, symbols, files, autoload in lines:
         if package not in packages or package in seen:
             continue
         seen.add(package)
@@ -52,7 +62,12 @@ def inspect(kernel, selected, inventory):
                     pass
             status, reason, deps, abi = "PASS", "", [], ""
             actual = relative
-            if path and relative is None:
+            external = bool(path and any(path.is_relative_to(root) for root in external_roots))
+            if external:
+                actual = raw
+            if external and defer_external:
+                status, reason = "DEFERRED", "backports module checked after wireless compilation"
+            elif path and relative is None and not external:
                 status, reason = "PACKAGE_PATH_MISMATCH", "outside kernel build directory"
             elif path and path.is_file():
                 blob = path.read_bytes()
@@ -62,9 +77,9 @@ def inspect(kernel, selected, inventory):
                 deps = dep[1].decode().split(",") if dep and dep[1] else []
                 if blob[:5] != b"\x7fELF\x02" or blob[18:20] != b"\xb7\x00" or not abi.startswith("7.3.9 "):
                     status, reason = "MISSING", "wrong ELF architecture or ABI"
-                elif relative not in order and "kernel/"+relative not in order:
+                elif not external and relative not in order and "kernel/"+relative not in order:
                     status, reason = "MISSING", "absent from modules.order"
-                elif any(normalize(d) not in built_names and not any(
+                elif any(normalize(d) not in built_names and normalize(d) not in external_names and not any(
                         normalize(Path(o).name)==normalize(d) for o in order) for d in deps):
                     status, reason = "DEPENDENCY_MISSING", "dependency absent from module inventory"
             elif path:
@@ -76,15 +91,25 @@ def inspect(kernel, selected, inventory):
                     status, reason, actual = "MOVED", "recipe path differs from modules.order", sorted(found)[0]
                 else:
                     status, reason = "MISSING", "no matching module in kernel build"
+            elif package in {"kmod-lib-crc32c", "kmod-nf-log6"}:
+                owner = {"kmod-lib-crc32c": "kmod-crypto-crc32c", "kmod-nf-log6": "kmod-nf-log"}[package]
+                if cfg.get({"kmod-lib-crc32c": "CRC32", "kmod-nf-log6": "NF_LOG_SYSLOG"}[package]) not in ("m", "y"):
+                    status, reason = "KCONFIG_CHANGED", "shared implementation is disabled"
+                else:
+                    status, reason = "SHARED", "implementation provided by "+owner
             elif any(v == "m" for v in settings.values()):
                 status, reason = "KCONFIG_CHANGED", "module selected without a package file"
             row = dict(package=package, config=settings, original=raw, actual=actual, exists=bool(path and path.is_file()),
                        builtin=status=="BUILTIN", dependencies=deps, abi=abi, autoload=autoload,
                        status=status, reason=reason, fix="Review kernel Kconfig and package FILES" if status not in
-                       ("PASS","BUILTIN") else "", repaired=status in ("PASS","BUILTIN"))
+                       ("PASS","BUILTIN") else "", repaired=status in ("PASS","BUILTIN","SHARED","DEFERRED"))
             rows.append(row)
             if not row["repaired"]:
                 problems.append(row)
+    for package, owner in (("kmod-lib-crc32c", "kmod-crypto-crc32c"), ("kmod-nf-log6", "kmod-nf-log")):
+        if package in packages and not any(r["package"] == owner and r["status"] in ("PASS", "BUILTIN") for r in rows):
+            rows.append(dict(package=package, status="DEPENDENCY_MISSING", repaired=False,
+                             reason="shared implementation package missing: "+owner))
     required = {"kmod-nf-ipt": ("IP_NF_IPTABLES_LEGACY", "ip_tables"),
                 "kmod-nf-ipt6": ("IP6_NF_IPTABLES_LEGACY", "ip6_tables")}
     for package, (symbol, module) in required.items():
@@ -122,8 +147,9 @@ def main():
     p.add_argument("config", type=Path)
     p.add_argument("inventory", type=Path)
     p.add_argument("output", type=Path)
+    p.add_argument("--defer-external", action="store_true")
     args = p.parse_args()
-    report = inspect(args.kernel.resolve(), args.config, args.inventory)
+    report = inspect(args.kernel.resolve(), args.config, args.inventory, args.defer_external)
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output/"KernelModuleAudit.json").write_text(json.dumps(report, indent=2)+"\n")
     lines = ["# Kernel module audit", "", "|Package|Config|Requested|Actual|Status|Reason|",

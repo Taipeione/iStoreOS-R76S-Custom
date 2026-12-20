@@ -1,0 +1,10 @@
+--- a/crypto/Kconfig
++++ b/crypto/Kconfig
+@@ -123,6 +123,6 @@ config CRYPTO_KPP2
+ 	select CRYPTO_ALGAPI2
+ 
+ config CRYPTO_KPP
+-	tristate
++	tristate "Key-agreement protocol primitives"
+ 	select CRYPTO_ALGAPI
+ 	select CRYPTO_KPP2

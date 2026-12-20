@@ -472,11 +472,20 @@ jobs:
           export R76S_MODULE_AUDIT="$RUNNER_TEMP/kernel-module-inventory"
           : > "$R76S_MODULE_AUDIT"
           make -r -C package/kernel/linux OPENWRT_BUILD=1 TOPDIR="$PWD" BOARD=rockchip SUBTARGET=armv8 KERNEL_PATCHVER=7.3 LINUX_VERSION=7.3.9 r76s-module-inventory
+          make -r -C package/kernel/mac80211 OPENWRT_BUILD=1 TOPDIR="$PWD" BOARD=rockchip SUBTARGET=armv8 KERNEL_PATCHVER=7.3 LINUX_VERSION=7.3.9 r76s-module-inventory
           test -s "$R76S_MODULE_AUDIT"
           python3 "$GITHUB_WORKSPACE/scripts/r76s-kernel-module-audit.py" \
-            "${kernel[0]}" .config "$R76S_MODULE_AUDIT" "$RUNNER_TEMP/kernel-audit"
-          unset R76S_MODULE_AUDIT
-          cp "$RUNNER_TEMP/kernel-audit/"* "$RELEASE/"
+            "${kernel[0]}" .config "$R76S_MODULE_AUDIT" "$RUNNER_TEMP/kernel-audit" --defer-external
+          export R76S_AUDIT_SCRIPT="$GITHUB_WORKSPACE/scripts/r76s-kernel-module-audit.py"
+          export R76S_AUDIT_KERNEL="$PWD/${kernel[0]}" R76S_AUDIT_CONFIG="$PWD/.config"
+          export R76S_AUDIT_OUTPUT="$RUNNER_TEMP/kernel-audit-final"
+          echo 'BUILD_STAGE=wireless-module-preflight'
+          make -j"$R76S_JOBS" V=s package/kernel/mac80211/compile
+          test -s "$R76S_AUDIT_OUTPUT/KernelModuleAudit.json"
+          cp "$R76S_AUDIT_OUTPUT/"* "$RELEASE/"
+          cp "${kernel[0]}/.config" "$RELEASE/Kernel.config"
+          cp "$R76S_MODULE_AUDIT" "$RELEASE/KernelModuleInventory.txt"
+          unset R76S_MODULE_AUDIT R76S_AUDIT_SCRIPT R76S_AUDIT_KERNEL R76S_AUDIT_CONFIG R76S_AUDIT_OUTPUT
           echo 'BUILD_STAGE=kernel-module-packages'
           make -j"$R76S_JOBS" V=s package/kernel/linux/compile
           for name in lib-raid6 lib-xor lib-crc-ccitt fs-btrfs; do
