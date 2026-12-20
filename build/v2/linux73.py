@@ -85,7 +85,7 @@ def stage_module_inventory(ow):
     path = ow/"package/kernel/mac80211/Makefile"
     change(path, "\t$(call Build/Compile/kmod)\nendef",
            "\t$(call Build/Compile/kmod)\n"
-           '\tif [ -n "$$$$R76S_AUDIT_SCRIPT" ]; then python3 "$$$$R76S_AUDIT_SCRIPT" "$$$$R76S_AUDIT_KERNEL" "$$$$R76S_AUDIT_CONFIG" "$$$$R76S_MODULE_AUDIT" "$$$$R76S_AUDIT_OUTPUT"; fi\nendef')
+           '\tif [ -n "$$$$R76S_AUDIT_SCRIPT" ]; then python3 "$$$$R76S_AUDIT_SCRIPT" "$$$$R76S_AUDIT_KERNEL" "$$$$R76S_AUDIT_CONFIG" "$$$$R76S_FINAL_INVENTORY" "$$$$R76S_AUDIT_OUTPUT"; fi\nendef')
     # These legacy names now share the syslog and CRC32 implementations.
     path = ow/"package/kernel/linux/modules/lib.mk"
     change(path, "  KCONFIG:=CONFIG_LIBCRC32C\n  DEPENDS:=+kmod-crypto-crc32c\n  FILES:=$(LINUX_DIR)/lib/libcrc32c.ko\n  AUTOLOAD:=$(call AutoProbe,libcrc32c)",
