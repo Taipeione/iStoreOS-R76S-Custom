@@ -124,6 +124,7 @@ def stage(ow, rescue=False):
     if not rescue:
         stage_revision(ow)
         stage_atm(ow)
+        shutil.copyfile(ROOT/"build/v2/libbpf-linux73.patch", ow/"package/libs/libbpf/patches/999-linux73-types.patch")
         stage_module_inventory(ow)
         subprocess.run(['git', 'apply', str(ROOT/'build/v2/openwrt-linux73.patch')], cwd=ow, check=True)
         check_gpio(ow)

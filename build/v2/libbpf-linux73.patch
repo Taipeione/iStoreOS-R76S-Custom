@@ -1,0 +1,12 @@
+--- a/include/linux/types.h
++++ b/include/linux/types.h
+@@ -12,5 +12,9 @@
+ #include <asm/types.h>
+ #include <asm/posix_types.h>
+ 
++#if defined(__aarch64__) && defined(__SIZEOF_INT128__)
++typedef unsigned __int128 __u128 __attribute__((aligned(16)));
++#endif
++
+ #define __bitwise__
+ #define __bitwise __bitwise__
