@@ -99,7 +99,7 @@ def check_image(root, manifest):
     if not sampler.is_symlink() or sampler.readlink() != Path("../init.d/nlbwmon"):
         raise ValueError("nlbwmon startup missing")
     for path in ("usr/share/quickstart/manuf", "usr/lib/lua/luci/controller/r76s_clients.lua",
-                 "usr/lib/lua/luci/view/r76s_control/clients.htm", "www/luci-static/resources/r76s/clients.js"):
+                 "usr/lib/lua/luci/model/r76s/leases.lua", "usr/lib/lua/luci/view/r76s_control/clients.htm", "www/luci-static/resources/r76s/clients.js"):
         file = root / path
         if (file.is_symlink() or not file.resolve().is_relative_to(root.resolve()) or
                 not file.is_file() or not file.stat().st_size):

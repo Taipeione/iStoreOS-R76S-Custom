@@ -4,6 +4,7 @@ function index()
     entry({"admin","r76s_clients"},call("page"),_("终端管理"),2).dependent=false
     entry({"admin","r76s_clients","data"},call("data")).leaf=true
     entry({"admin","r76s_clients","save"},post("save")).leaf=true
+    entry({"admin","r76s_clients","lease"},post("lease")).leaf=true
 end
 
 local config="r76s_clients"
@@ -46,6 +47,11 @@ function data()
         item.group=profile.group or ""
         item.icon=profile.icon or "device"
     end
+    local fs=require "nixio.fs"
+    if cursor:load("dhcp") then
+        obj.reservations=require("luci.model.r76s.leases").describe(cursor,obj.clients,
+            fs.readfile("/tmp/dhcp.leases"),fs.access("/var/run/r76s-time-synced") and os.time() or nil)
+    end
     http.prepare_content("application/json")
     http.write_json(obj)
 end
@@ -87,6 +93,40 @@ function save()
         end
     end
     if not ok or not cursor:commit(config) then http.status(500,"Cannot save");return end
+    http.prepare_content("application/json")
+    http.write_json({saved=true})
+end
+
+function lease()
+    if not allowed() then return end
+    local http=require "luci.http"
+    local op,mac,ip=http.formvalue("op"),http.formvalue("mac"),http.formvalue("ip")
+    local lock=require("nixio").open("/var/run/r76s-dhcp.lock","a",384)
+    if not lock or not lock:lock("tlock") then
+        if lock then lock:close() end
+        http.status(409,"Busy");return
+    end
+    local ok,code=pcall(function()
+        local ctx={}
+        if op=="reserve" then
+            local obj=sample()
+            if not obj then return 409 end
+            local fs=require "nixio.fs"
+            ctx.clients=obj.clients
+            ctx.lan=require("luci.util").ubus("network.interface.lan","status")
+            ctx.leases=fs.readfile("/tmp/dhcp.leases")
+            ctx.now=fs.access("/var/run/r76s-time-synced") and os.time() or nil
+        end
+        local sys=require "luci.sys"
+        local function reload()
+            return sys.call("/etc/init.d/dnsmasq reload >/dev/null 2>&1")==0 and
+                   sys.call("/etc/init.d/dnsmasq running >/dev/null 2>&1")==0
+        end
+        if sys.call("/etc/init.d/dnsmasq running >/dev/null 2>&1")~=0 then return 409 end
+        return require("luci.model.r76s.leases").apply(op,mac,ip,ctx,require("uci").cursor,reload)
+    end)
+    lock:close()
+    if not ok or code~=200 then http.status(ok and code or 500,"DHCP change failed");return end
     http.prepare_content("application/json")
     http.write_json({saved=true})
 end

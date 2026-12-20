@@ -154,7 +154,7 @@ class KernelTests(unittest.TestCase):
             wrapper.unlink()
             wrapper.symlink_to("../init.d/r76s-root-password")
             resources = ("usr/share/quickstart/manuf", "usr/lib/lua/luci/controller/r76s_clients.lua",
-                         "usr/lib/lua/luci/view/r76s_control/clients.htm", "www/luci-static/resources/r76s/clients.js")
+                         "usr/lib/lua/luci/model/r76s/leases.lua", "usr/lib/lua/luci/view/r76s_control/clients.htm", "www/luci-static/resources/r76s/clients.js")
             for resource in resources:
                 f = root/resource
                 f.parent.mkdir(parents=True,exist_ok=True)

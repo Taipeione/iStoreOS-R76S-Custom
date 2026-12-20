@@ -71,7 +71,7 @@ class PluginTests(unittest.TestCase):
             for path in ("usr/libexec/r76s/r76s-ota", "usr/libexec/r76s/gpt.py",
                          "usr/libexec/r76s/r76s-clients", "etc/init.d/r76s-clients", "usr/sbin/bridge", "usr/sbin/nlbwmon", "etc/init.d/nlbwmon",
                          "usr/share/quickstart/manuf", "usr/lib/lua/luci/controller/r76s_clients.lua",
-                         "usr/lib/lua/luci/view/r76s_control/clients.htm", "www/luci-static/resources/r76s/clients.js",
+                         "usr/lib/lua/luci/model/r76s/leases.lua", "usr/lib/lua/luci/view/r76s_control/clients.htm", "www/luci-static/resources/r76s/clients.js",
                          "usr/libexec/r76s/r76s-scheduled-reboot", "etc/init.d/quickstart"):
                 put(path, b"fixture")
             installer = put("bin/is-opkg", store.LOCAL_APK.encode())

@@ -155,6 +155,7 @@ jobs:
           lua5.1 scripts/test_r76s_telemetry.lua
           sh -n feeds/r76s-core/files/etc/init.d/r76s-clients
           lua5.1 scripts/test_r76s_clients.lua
+          lua5.1 scripts/test_r76s_leases.lua
           node scripts/test_r76s_clients.js
           python3 -m unittest scripts.test_r76s_clients
           python3 -m unittest discover -s scripts -p test_r76s_delivery.py

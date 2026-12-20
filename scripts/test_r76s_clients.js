@@ -12,16 +12,17 @@ class Element {
 const ids={},doc={getElementById:k=>ids[k]||=new Element(),createElement:()=>new Element()};
 const form=doc.getElementById('r76form');
 form.action='/clients/save';
-form.elements=Object.fromEntries(['mac','icon','group','alias'].map(k=>[k,new Element()]));
+form.elements=Object.fromEntries(['mac','icon','group','alias','token'].map(k=>[k,new Element()]));
 const src=fs.readFileSync('feeds/luci-app-r76s-status/files/htdocs/luci-static/resources/r76s/clients.js','utf8');
 const client={alias:'<printer>',mac:'00:11:22:33:44:55',status:'online',duration:132,icon:'computer',
     traffic:{up_rate:2048,down_rate:0,day:1024,month:8000,total:1048576},group:'书房',ipv4:['192.168.100.5'],ipv6:['fd00::123'],interface:'eth0'};
-let next, ok=true, submitted;
-const context={document:doc,AbortController,FormData:class{constructor(f){this.form=f;}},
+let next, ok=true, submitted, urlPosted, confirmed=false, reservations=[];
+form.elements.token.value='test-token';
+const context={document:doc,AbortController,confirm:()=>confirmed,FormData:class{constructor(f){this.form=f;}set(k,v){this[k]=v;}},
     setTimeout(fn,ms){if(ms===15000)next=fn;},clearTimeout(){},
     fetch:async(url,init)=>{
-        if(init.method==='POST'){submitted=init;return {ok,json:async()=>({saved:true})};}
-        return {ok,json:async()=>({accounting:true,synced:true,storage:true,clients:[client,{mac:'other',status:'unknown',group:''}]})};
+        if(init.method==='POST'){submitted=init;urlPosted=url;return {ok,json:async()=>({saved:true})};}
+        return {ok,json:async()=>({reservations,accounting:true,synced:true,storage:true,clients:[client,{mac:'other',status:'unknown',group:''}]})};
     }};
 vm.runInNewContext(src,context);
 setImmediate(async()=>{
@@ -39,6 +40,17 @@ setImmediate(async()=>{
     assert(ids.r76edit.open&&ids.r76error.textContent.includes('保存失败'));
     ok=true;await form.onsubmit({preventDefault(){}});
     assert(!ids.r76edit.open&&submitted.body.form===form);
+    client.lease=client.ipv4[0];await next();
+    const button=list.children[0].children.at(-1);
+    assert(button.labels.includes('固定当前地址'));
+    await button.onclick();assert.equal(urlPosted,'/clients/save');
+    confirmed=true;reservations=[{mac:client.mac,ip:client.lease}];
+    await button.onclick();assert.equal(urlPosted,'/clients/lease');
+    assert.equal(submitted.body.token,'test-token');assert.equal(submitted.body.ip,client.lease);
+    assert.equal(submitted.body.op,'reserve');assert(list.labels.includes('固定 IPv4'));
+    assert(!list.labels.includes('固定当前地址'));
+    reservations=[];await ids.r76reservations.children[0].children[1].onclick();
+    assert.equal(submitted.body.op,'release');assert.equal(submitted.body.mac,client.mac);
     ok=false;await next();assert(!list.children.length&&ids.r76summary.textContent.includes('过期'));
     console.log('R76S client filtering, safe rendering and POST form OK');
 });
