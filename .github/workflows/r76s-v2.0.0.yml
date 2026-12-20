@@ -26,7 +26,7 @@ on:
         type: boolean
         default: false
       source_run:
-        description: 'Existing successful run ID used for candidate packaging'
+        description: 'Successful build run ID for packaging or delivery review'
         required: false
         type: string
         default: ''
@@ -157,6 +157,7 @@ jobs:
           lua5.1 scripts/test_r76s_clients.lua
           node scripts/test_r76s_clients.js
           python3 -m unittest scripts.test_r76s_clients
+          python3 -m unittest discover -s scripts -p test_r76s_delivery.py
           lua5.1 scripts/test_r76s_login.lua
           lua5.1 scripts/test_r76s_docker.lua
           sh -n files/etc/init.d/r76s-root-password
@@ -1163,11 +1164,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
+      - name: Validate build and evidence selectors
+        env:
+          SOURCE_RUN: ${{ inputs.source_run }}
+          SOURCE_NUMBER: ${{ inputs.source_run_number }}
+          PROOF: ${{ inputs.proof_run }}
+          MODE: ${{ inputs.delivery }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN" =~ ^[1-9][0-9]*$ && "$SOURCE_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          [[ "$MODE" == dry || "$PROOF" =~ ^[1-9][0-9]*$ ]]
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: '50319356446'
-          name: R76S-V2.0.0-candidate-38
+          run-id: ${{ inputs.source_run }}
+          name: R76S-V2.0.0-candidate-${{ inputs.source_run_number }}
           path: input
       - if: inputs.delivery == 'review'
         uses: actions/download-artifact@v4
@@ -1179,8 +1190,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: '50319356446'
-          name: R76S-V2.0.0-GPT-LAB-38
+          run-id: ${{ inputs.source_run }}
+          name: R76S-V2.0.0-GPT-LAB-${{ inputs.source_run_number }}
           path: lab
       - name: Verify lab signature, compare partition bytes and reject lab key for live use
         run: |
@@ -1210,9 +1221,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MODE: ${{ inputs.delivery }}
           KEY: ${{ vars.R76S_REVIEW_PUBLIC_KEY }}
+          SOURCE_RUN: ${{ inputs.source_run }}
+          SOURCE_NUMBER: ${{ inputs.source_run_number }}
         run: |
           set -euo pipefail
-          gh run view 50319356446 -R "$GITHUB_REPOSITORY" --json headSha,jobs > jobs.json
+          [[ "$SOURCE_RUN" =~ ^[1-9][0-9]*$ && "$SOURCE_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          gh run view "$SOURCE_RUN" -R "$GITHUB_REPOSITORY" --json databaseId,number,headSha,headBranch,event,workflowName,status,conclusion,jobs > jobs.json
           printf '%s\n' "$KEY" > review.pem
           python3 -m unittest discover -s scripts -p test_r76s_delivery.py
           python3 -m unittest scripts.test_r76s_release_gate scripts.test_r76s_hardware_evidence
@@ -1288,8 +1302,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: '50319356446'
-          name: R76S-V2.0.0-candidate-38
+          run-id: ${{ inputs.source_run }}
+          name: R76S-V2.0.0-candidate-${{ inputs.source_run_number }}
           path: input
       - uses: actions/download-artifact@v4
         with:
@@ -1301,9 +1315,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           KEY: ${{ vars.R76S_REVIEW_PUBLIC_KEY }}
+          SOURCE_RUN: ${{ inputs.source_run }}
+          SOURCE_NUMBER: ${{ inputs.source_run_number }}
         run: |
           set -euo pipefail
-          gh run view 50319356446 -R "$GITHUB_REPOSITORY" --json headSha,jobs > jobs.json
+          [[ "$SOURCE_RUN" =~ ^[1-9][0-9]*$ && "$SOURCE_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          gh run view "$SOURCE_RUN" -R "$GITHUB_REPOSITORY" --json databaseId,number,headSha,headBranch,event,workflowName,status,conclusion,jobs > jobs.json
           printf '%s\n' "$KEY" > review.pem
           REVIEW_KEY=review.pem python3 scripts/r76s_delivery.py review
           diff -qr verified publish
