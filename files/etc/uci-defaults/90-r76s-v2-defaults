@@ -28,6 +28,11 @@ uci -q set dhcp.@dnsmasq[0].noresolv='0'
 
 uci -q set r76s.main.defaults_profile='r76s-v2-applied'
 uci -q set r76s.main.schema='2'
+# Only account traffic crossing LAN, including its IPv6 prefixes.
+uci -q delete nlbwmon.@nlbwmon[0].local_network
+uci -q add_list nlbwmon.@nlbwmon[0].local_network='lan'
+uci -q set nlbwmon.@nlbwmon[0].refresh_interval='15s'
+uci -q commit nlbwmon
 uci -q commit network
 uci -q commit dhcp
 uci -q commit r76s

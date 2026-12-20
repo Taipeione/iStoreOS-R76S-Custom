@@ -22,6 +22,7 @@
 <div id="r76clients" data-base="<%=url('admin','r76s_clients')%>">
 <header><h2>终端管理</h2><strong id="r76summary" role="status">正在读取局域网设备…</strong></header>
 <p>每 15 秒被动采样。近 90 秒内确认可达的设备计为在线，休眠或静默设备可能显示离线。仅有租约或缓存的设备列为待确认。时间和时长从本次服务启动后开始统计，时钟同步前不显示日期。</p>
+<p id="r76account" role="status"></p>
 <div class="tools">
 <input type="search" id="r76filter" placeholder="搜索名称、地址、接口或厂商" aria-label="搜索终端">
 <select id="r76presence" aria-label="在线状态"><option value="">全部状态</option><option value="online">在线</option><option value="offline">离线</option><option value="unknown">待确认</option></select>

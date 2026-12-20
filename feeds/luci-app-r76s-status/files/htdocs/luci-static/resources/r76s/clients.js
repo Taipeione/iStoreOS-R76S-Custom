@@ -19,6 +19,13 @@ function option(value,label){
 function date(epoch){
     return epoch?new Date(epoch*1000).toLocaleString('zh-CN',{hour12:false}):'—';
 }
+function bytes(n,rate=false){
+    if(!Number.isFinite(n)||n<0)return '—';
+    const units=['B','KiB','MiB','GiB','TiB','PiB'];
+    let index=0;
+    while(n>=1024&&index<units.length-1){index++;n/=1024;}
+    return n.toFixed(index?1:0)+' '+units[index]+(rate?'/s':'');
+}
 function edit(row){
     for(const field of ['mac','alias','group','icon']) form.elements[field].value=row[field];
     el('heading').textContent='编辑终端 · '+row.mac;
@@ -44,6 +51,11 @@ function card(row){
         const s=row.duration;
         field('在线时长',Math.floor(s/3600)+' 小时 '+Math.floor(s%3600/60)+' 分 '+s%60+' 秒');
     }
+    const usage=row.traffic||{};
+    field('平均速率','↑ '+bytes(usage.up_rate,true)+'   ↓ '+bytes(usage.down_rate,true));
+    field('今日流量',bytes(usage.day));
+    field('本月流量',bytes(usage.month));
+    field('累计流量',bytes(usage.total));
     const button=node('button','编辑名称、分组和图标');
     button.className='cbi-button cbi-button-action';
     button.type='button';button.onclick=()=>edit(row);
@@ -60,6 +72,11 @@ function render(){
 }
 function update(data){
     rows=Array.isArray(data.clients)?data.clients:[];
+    el('account').textContent=[
+        data.accounting?'速率取相邻采样间的平均值，流量为上下行合计。':'流量采集不可用，请检查 nlbwmon 服务。',
+        data.synced?'':'等待路由器校时，暂停按日、月统计。',
+        data.storage===false?'统计文件不可写，新增记录仅保存在内存中。':''
+    ].filter(Boolean).join(' ');
     const groups=[...new Set(rows.map(r=>r.group).filter(Boolean))].sort();
     const current=group.value;
     group.replaceChildren(option('','全部分组'),option('g:','未分组'),...groups.map(g=>option('g:'+g,g)));
@@ -84,7 +101,7 @@ async function refresh(){
         if(generation===id)update(data);
     }catch(e){
         if(generation===id){
-            rows=[];el('list').replaceChildren();
+            rows=[];el('list').replaceChildren();el('account').textContent='';
             el('summary').textContent='采样已过期或无法读取，请检查 LAN 和登录状态';
         }
     }finally{

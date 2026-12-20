@@ -15,18 +15,20 @@ form.action='/clients/save';
 form.elements=Object.fromEntries(['mac','icon','group','alias'].map(k=>[k,new Element()]));
 const src=fs.readFileSync('feeds/luci-app-r76s-status/files/htdocs/luci-static/resources/r76s/clients.js','utf8');
 const client={alias:'<printer>',mac:'00:11:22:33:44:55',status:'online',duration:132,icon:'computer',
-    group:'书房',ipv4:['192.168.100.5'],ipv6:['fd00::123'],interface:'eth0'};
+    traffic:{up_rate:2048,down_rate:0,day:1024,month:8000,total:1048576},group:'书房',ipv4:['192.168.100.5'],ipv6:['fd00::123'],interface:'eth0'};
 let next, ok=true, submitted;
 const context={document:doc,AbortController,FormData:class{constructor(f){this.form=f;}},
     setTimeout(fn,ms){if(ms===15000)next=fn;},clearTimeout(){},
     fetch:async(url,init)=>{
         if(init.method==='POST'){submitted=init;return {ok,json:async()=>({saved:true})};}
-        return {ok,json:async()=>({clients:[client,{mac:'other',status:'unknown',group:''}]})};
+        return {ok,json:async()=>({accounting:true,synced:true,storage:true,clients:[client,{mac:'other',status:'unknown',group:''}]})};
     }};
 vm.runInNewContext(src,context);
 setImmediate(async()=>{
     const list=ids.r76list;
     assert(list.labels.includes('<printer>')&&list.labels.includes('fd00::123'));
+    assert(list.labels.includes('↑ 2.0 KiB/s')&&list.labels.includes('↓ 0 B/s'));
+    assert(list.labels.includes('累计流量 1.0 MiB'));
     assert(ids.r76summary.textContent.includes('在线 1 · 离线 0 · 待确认 1'));
     ids.r76group.value='g:书房';ids.r76group.onchange();assert.equal(list.children.length,1);
     ids.r76filter.value='other';ids.r76filter.oninput();assert(list.labels.includes('没有匹配'));

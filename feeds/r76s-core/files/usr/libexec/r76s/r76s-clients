@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
+from threading import Event
 import subprocess
 import tempfile
 import time
@@ -160,21 +162,156 @@ def publish(path, data):
             Path(f.name).unlink(missing_ok=True)
 
 
+LEDGER = Path("/etc/r76s-traffic.json")
+SAVE_INTERVAL = 3600
+
+
+def counters(payload):
+    """nlbw -c json -g mac aggregates IPv4 and IPv6 in the local client's direction."""
+    if not isinstance(payload, dict):
+        raise ValueError("invalid nlbw response")
+    cols, rows = payload.get("columns"), payload.get("data")
+    if not isinstance(cols, list) or not isinstance(rows, list) or len(rows) > 10000:
+        raise ValueError("invalid nlbw table")
+    if len(set(cols)) != len(cols):
+        raise ValueError("duplicate nlbw fields")
+    im, it, ir = [cols.index(field) for field in ("mac", "tx_bytes", "rx_bytes")]
+    result = {}
+    for row in rows:
+        if not isinstance(row, list) or len(row) != len(cols):
+            raise ValueError("invalid nlbw row")
+        key = mac(row[im])
+        if not key:
+            continue
+        pair = (row[it], row[ir])
+        if key in result or any(type(v) is not int or not 0 <= v < 2**64 for v in pair):
+            raise ValueError("invalid nlbw counters")
+        result[key] = pair
+    return result
+
+
+class Traffic:
+    """Bounded per-MAC totals. Never estimate a rate across a reset or sampling gap."""
+    def __init__(self, boot, path=LEDGER):
+        self.path = path
+        self.boot = boot
+        self.records = {}
+        self.previous = {}
+        self.dirty = False
+        self.last_save = 0
+        self.writable = True
+        try:
+            if path.is_symlink() or path.stat().st_size > 512 * 1024:
+                raise ValueError("invalid accounting file")
+            data = json.loads(path.read_text())
+            records = data["records"]
+            if data["version"] != 1 or not isinstance(records, dict) or len(records) > LIMIT:
+                raise ValueError("invalid ledger")
+            for key, item in records.items():
+                if mac(key) != key or not isinstance(item, dict) or not isinstance(item["boot"], str):
+                    raise ValueError("invalid record")
+                if any(type(item[n]) is not int or item[n] < 0
+                       for n in ("date", "day", "month", "total", "up", "down", "at")):
+                    raise ValueError("invalid counters")
+                if not item["day"] <= item["month"] <= item["total"]:
+                    raise ValueError("invalid periods")
+            self.records = records
+        except FileNotFoundError:
+            pass
+        except (OSError, KeyError, TypeError, ValueError):
+            # Preserve damaged or unknown formats instead of overwriting their history.
+            self.writable = False
+
+    def update(self, clients, counts, now, date):
+        previous, self.previous = self.previous, {}
+        for key, row in clients.items():
+            row.pop("traffic", None)
+            if counts is None:
+                continue
+            old = self.records.get(key)
+            if key not in counts and old is None:
+                continue
+            stats = {}
+            if key in counts:
+                up, down = counts[key]
+                same = old is not None and old["boot"] == self.boot
+                continuous = same and up >= old["up"] and down >= old["down"]
+                du = up - old["up"] if continuous else up
+                dd = down - old["down"] if continuous else down
+                # Rate samples are per-process and independent of NTP and persisted totals.
+                self.previous[key] = (up, down, now)
+                if key in previous:
+                    pu, pd, at = previous[key]
+                    seconds = now - at
+                    if 0 < seconds <= 2 * INTERVAL and up >= pu and down >= pd:
+                        stats.update(up_rate=(up-pu) // seconds, down_rate=(down-pd) // seconds)
+                # Keep the last good totals when the wall clock is missing or moves back.
+                if date and (old is None or date >= old["date"]):
+                    old = old or dict(day=0, month=0, total=0, date=0)
+                    amount = du + dd
+                    day = old["day"] if date == old["date"] else 0
+                    month = old["month"] if date // 100 == old["date"] // 100 else 0
+                    self.records[key] = dict(boot=self.boot, up=up, down=down, at=now, date=date,
+                                             day=day+amount, month=month+amount, total=old["total"]+amount)
+                    self.dirty |= not continuous or amount > 0 or date != old["date"]
+            item = self.records.get(key)
+            if item:
+                stats["total"] = item["total"]
+                if date and date >= item["date"]:
+                    stats["day"] = item["day"] if date == item["date"] else 0
+                    stats["month"] = item["month"] if date // 100 == item["date"] // 100 else 0
+            if stats:
+                row["traffic"] = stats
+        if len(self.records) > LIMIT:
+            oldest = sorted(self.records, key=lambda k: (k in clients, self.records[k]["date"], self.records[k]["at"]))
+            for key in oldest[:-LIMIT]:
+                del self.records[key]
+            self.dirty = True
+
+    def save(self, now, force=False):
+        if not self.writable or not self.dirty or (not force and now-self.last_save < SAVE_INTERVAL):
+            return
+        self.last_save = now
+        try:
+            publish(self.path, {"version": 1, "records": self.records})
+            self.dirty = False
+        except OSError:
+            self.writable = False
+
+
+def bandwidth():
+    try:
+        return counters(query("/usr/sbin/nlbw", "-c", "json", "-g", "mac"))
+    except (OSError, subprocess.SubprocessError, TypeError, ValueError):
+        return None
+
+
 def main():
     table = vendors(lines("/usr/share/quickstart/manuf"))
     clients = {}
-    while True:
+    stop = Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    signal.signal(signal.SIGINT, lambda *_: stop.set())
+    traffic = Traffic(Path("/proc/sys/kernel/random/boot_id").read_text().strip())
+    while not stop.is_set():
         try:
             rows, epoch = sample()
+            counts = bandwidth()
             now = int(time.clock_gettime(time.CLOCK_BOOTTIME))
             clients = snapshot(clients, rows, now, epoch, table)
-            publish(RUN / "r76s-clients.json", {"at": now, "clients": list(clients.values())})
+            date = int(time.strftime("%Y%m%d", time.localtime(epoch))) if epoch else None
+            traffic.update(clients, counts, now, date)
+            traffic.save(now)
+            publish(RUN / "r76s-clients.json", {"at": now, "clients": list(clients.values()),
+                                                "accounting": counts is not None, "storage": traffic.writable,
+                                                "synced": bool(epoch)})
             publish(RUN / "r76s-client-count.json", {
                 "at": now, "online": sum(r["status"] == "online" for r in clients.values())})
         except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError):
             # Consumers expire old snapshots. Do not report a failed read as an empty LAN.
             pass
-        time.sleep(INTERVAL)
+        stop.wait(INTERVAL)
+    traffic.save(0, force=True)
 
 
 if __name__ == "__main__":

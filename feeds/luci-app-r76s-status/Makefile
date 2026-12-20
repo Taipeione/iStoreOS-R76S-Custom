@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-r76s-status
 PKG_VERSION:=1.4.1
-PKG_RELEASE:=8
+PKG_RELEASE:=9
 PKGARCH:=all
 
 include $(INCLUDE_DIR)/package.mk

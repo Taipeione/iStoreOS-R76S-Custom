@@ -80,3 +80,71 @@ class ClientTests(unittest.TestCase):
                 api["publish"](path, {"bad": set()})
             self.assertEqual(json.loads(path.read_text()), {"at": 1})
             self.assertEqual(list(path.parent.iterdir()), [path])
+
+
+class TrafficTests(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.path = Path(d.name) / "traffic.json"
+        self.rows = {MAC: {}}
+        self.meter = api["Traffic"]("boot1", self.path)
+
+    def sample(self, now, up, down, date=20261220):
+        self.meter.update(self.rows, {MAC: (up, down)}, now, date)
+        return self.rows[MAC].get("traffic", {})
+
+    def test_nlbw_group_by_mac(self):
+        raw = {"columns": ["mac", "conns", "rx_bytes", "rx_pkts", "tx_bytes", "tx_pkts"],
+               "data": [[MAC.lower(), 1, 8192, 10, 256, 2], ["00:00:00:00:00:00", 9, 123, 456, 3, 4]]}
+        def query(*args):
+            self.assertEqual(args, ("/usr/sbin/nlbw", "-c", "json", "-g", "mac"))
+            return raw
+        with patch.dict(api["bandwidth"].__globals__, query=query):
+            self.assertEqual(api["bandwidth"](), {MAC: (256, 8192)})
+            raw["data"].append(raw["data"][0])
+            self.assertIsNone(api["bandwidth"]())
+        for invalid in (None, [], {}, {"columns":["mac"], "data":[]},
+                        dict(raw, data=[[MAC,1,True,2,3,4]]), dict(raw, data=[[MAC,1,3,2,-1,4]])):
+            with self.assertRaises(ValueError):
+                api["counters"](invalid)
+
+    def test_rates_rollover_and_dropouts(self):
+        self.assertNotIn("up_rate", self.sample(100, 50, 100))
+        stats = self.sample(115, 80, 175)
+        self.assertEqual(stats, dict(up_rate=2, down_rate=5, day=255, month=255, total=255))
+        self.assertEqual(self.sample(130, 100, 185, 20261221)["day"], 30)
+        self.assertEqual(self.sample(145, 110, 195, 20261221)["month"], 305)
+        self.assertEqual(self.sample(160, 5, 10, 20270101), dict(day=15, month=15, total=320))
+        self.meter.update(self.rows, None, 175, 20270101)
+        self.assertNotIn("traffic", self.rows[MAC])
+        self.assertNotIn("up_rate", self.sample(250, 55, 30, 20270101))
+        self.assertNotIn("day", self.sample(265, 75, 30, None))
+        self.assertNotIn("month", self.sample(280, 75, 30, 20261220))
+        self.assertEqual(self.sample(295, 75, 30, 20270101)["total"], 410)
+
+    def test_rates_before_sync_and_after_failed_sample(self):
+        self.assertEqual(self.sample(10, 150, 100, None), {})
+        self.assertEqual(self.sample(25, 300, 130, None), dict(up_rate=10, down_rate=2))
+        self.meter.update(self.rows, None, 40, None)
+        self.assertNotIn("up_rate", self.sample(55, 400, 180))
+        self.assertNotIn("down_rate", self.sample(70, 30, 10))
+        self.assertEqual(self.sample(85, 90, 40)["down_rate"], 2)
+
+    def test_persistence_limits_and_boot_identity(self):
+        self.sample(100, 500, 100)
+        self.meter.save(100)
+        self.assertFalse(self.path.exists())
+        self.meter.save(3600)
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        self.meter = api["Traffic"]("boot1", self.path)
+        self.assertEqual(self.sample(3605, 600, 125)["total"], 725)
+        self.meter.save(3606, force=True)
+        self.meter = api["Traffic"]("boot2", self.path)
+        self.assertEqual(self.sample(25, 1000, 200), dict(day=1925, month=1925, total=1925))
+        self.path.write_text("corrupt")
+        self.meter = api["Traffic"]("boot3", self.path)
+        self.assertFalse(self.meter.writable)
+        self.sample(300, 400, 150)
+        self.meter.save(3600, force=True)
+        self.assertEqual(self.path.read_text(), "corrupt")

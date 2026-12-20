@@ -92,6 +92,12 @@ def check_image(root, manifest):
     startup = root / "etc/rc.d/S96r76s-clients"
     if not startup.is_symlink() or startup.readlink() != Path("../init.d/r76s-clients"):
         raise ValueError("LAN client sampler startup missing")
+    nlbw = root / "usr/sbin/nlbw"
+    if not nlbw.is_symlink() or nlbw.readlink() != Path("nlbwmon"):
+        raise ValueError("nlbw client link missing")
+    sampler = root / "etc/rc.d/S60nlbwmon"
+    if not sampler.is_symlink() or sampler.readlink() != Path("../init.d/nlbwmon"):
+        raise ValueError("nlbwmon startup missing")
     for path in ("usr/share/quickstart/manuf", "usr/lib/lua/luci/controller/r76s_clients.lua",
                  "usr/lib/lua/luci/view/r76s_control/clients.htm", "www/luci-static/resources/r76s/clients.js"):
         file = root / path
@@ -103,7 +109,7 @@ def check_image(root, manifest):
                  "usr/libexec/r76s/r76s-scheduled-reboot", "bin/is-opkg",
                  "usr/libexec/r76s/r76s-docker-storage", "etc/init.d/dockerd",
                  "usr/lib/docker/cli-plugins/docker-compose", "usr/lib/pppd/2.5.2/pppoe.so",
-                 "usr/libexec/r76s/r76s-clients", "etc/init.d/r76s-clients", "usr/sbin/bridge",
+                 "usr/libexec/r76s/r76s-clients", "etc/init.d/r76s-clients", "usr/sbin/bridge", "usr/sbin/nlbwmon", "etc/init.d/nlbwmon",
                  "usr/sbin/quickstart", "etc/init.d/quickstart"):
         file = root / path
         if (file.is_symlink() or not file.resolve().is_relative_to(root.resolve()) or
