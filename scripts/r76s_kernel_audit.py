@@ -60,7 +60,8 @@ def check_manifest(text, magic):
     for package, version in packages.items():
         if package.startswith("kmod-"):
             need(version.startswith((VERSION + "-", VERSION + ".")), package + " mismatched kernel")
-    for name in ("kmod-gpio-button-hotplug", "kmod-r8169", "kmod-phy-realtek", "firewall4", "kmod-nft-core",
+    for name in ("kmod-lib-raid6", "kmod-lib-xor", "kmod-lib-crc-ccitt", "kmod-fs-btrfs",
+                 "kmod-gpio-button-hotplug", "kmod-r8169", "kmod-phy-realtek", "firewall4", "kmod-nft-core",
                  "apk-mbedtls", "luci-app-r76s-scheduled-reboot", "luci-app-r76s-updater",
                  "luci-app-passwall", "luci-app-passwall2", "smartdns", "adguardhome"):
         need(name in packages, "missing " + name)
@@ -129,6 +130,8 @@ def inspect_root(root, phy="m"):
     need("r8169" in drivers, "missing r8169")
     need("gpio-button-hotplug" in drivers, "missing gpio-button-hotplug")
     need(("realtek" in drivers) == (phy=="m"), "wrong Realtek PHY packaging")
+    for name in ("raid6_pq", "xor", "crc-ccitt", "btrfs"):
+        need(name in drivers, "missing " + name)
     return sorted(drivers)
 
 

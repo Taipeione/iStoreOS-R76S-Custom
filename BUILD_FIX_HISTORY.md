@@ -54,3 +54,13 @@ HARDWARE BOOT TESTED: NOT TESTED
 - [独立 RAM 恢复内核作业 155988900350](https://github.com/Taipeione/iStoreOS-R76S-Custom/actions/runs/50553666502/job/155988900350) 产出 16,195,592 字节的 ARM64 Image。下载后复核两个 SHA256、内嵌配置和存储隔离检查通过。Image SHA256 为 `4af3fa414c540306c04e44770ac0ad67e2a0f14ca2942055bcf681d267161f2b`。未完成恢复 FIT 和完整固件交付。
 
 HARDWARE BOOT TESTED: NOT TESTED
+
+## R76S-V2.0.0 · 第 48 轮 · 2026-12-20 UTC
+
+[Run 50556056188](https://github.com/Taipeione/iStoreOS-R76S-Custom/actions/runs/50556056188) 对应 `7f158b0a23b9b666b35ac04f17dc8db0de3d9993`。已下载全轮日志并验证 ZIP 完整性。[主作业 155996396956](https://github.com/Taipeione/iStoreOS-R76S-Custom/actions/runs/50556056188/job/155996396956) 的 113,713 行日志确认 00:05:34 通过 iStore、QuickStart、TAR_XZ 及 86 项插件配置检查，00:52:07 通过 GPIO 检查，00:52:22 完成 linux-atm 编译。
+
+- 00:52:42 首个致命错误为 kmod-lib-raid6 打包时找不到 lib/raid6/raid6_pq.ko。PPP 目标的内核包依赖失败，尚未完成 PPPoE ELF 验证和完整镜像构建。
+- 对照此轮内核链接输出、Linux 7.3.9 的 Kbuild 与 OpenWrt 模块清单，修正 lib/raid/raid6/raid6_pq.ko、lib/raid/xor/xor.ko 和 lib/crc/crc-ccitt.ko 三处路径。ARM64 的 NEON 实现已链接进 xor.ko。已在全新检出的 64900e75 源树上验证补丁应用和路径。
+- 显式选择 Btrfs，在 PPP 前单独构建内核模块包并检查四个 APK。双镜像审计增加对应的清单、ARM64 模块和内核版本检查。云端重新打包和入镜结果待验证。
+
+HARDWARE BOOT TESTED: NOT TESTED

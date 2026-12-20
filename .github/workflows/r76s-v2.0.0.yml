@@ -459,6 +459,15 @@ jobs:
           test -s "${gpio[0]}"
           grep -aFq 'vermagic=7.3.9 ' "${gpio[0]}"
           echo 'GPIO_BUTTON_HOTPLUG=PASS kernel=7.3.9'
+          echo 'BUILD_STAGE=kernel-module-packages'
+          make -j"$R76S_JOBS" V=s package/kernel/linux/compile
+          for name in lib-raid6 lib-xor lib-crc-ccitt fs-btrfs; do
+            grep -Fx "CONFIG_PACKAGE_kmod-$name=y" .config
+            apk=(bin/targets/rockchip/armv8/packages/kmod-"$name"-7.3.9-r*.apk)
+            test "${#apk[@]}" -eq 1
+            test -s "${apk[0]}"
+          done
+          echo 'RAID6_XOR_CRC_BTRFS_APK=PASS kernel=7.3.9'
           echo 'BUILD_STAGE=libatm-and-pppoe'
           make -j"$R76S_JOBS" V=s package/network/utils/linux-atm/compile
           make -j"$R76S_JOBS" V=s package/network/services/ppp/compile

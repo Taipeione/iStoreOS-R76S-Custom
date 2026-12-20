@@ -268,3 +268,28 @@ Package Linux 7.3 library modules including built-in ARM64 implementations.
  	.driver	= {
  		.name	= "gpio-keys-polled",
  		.of_match_table = of_match_ptr(gpio_keys_polled_of_match),
+--- a/package/kernel/linux/modules/lib.mk
++++ b/package/kernel/linux/modules/lib.mk
+@@ -13,3 +13,3 @@
+   KCONFIG:=CONFIG_CRC_CCITT
+-  FILES:=$(LINUX_DIR)/lib/crc-ccitt.ko
++  FILES:=$(LINUX_DIR)/lib/crc/crc-ccitt.ko
+   AUTOLOAD:=$(call AutoProbe,crc-ccitt)
+@@ -236,3 +236,3 @@
+   KCONFIG:=CONFIG_RAID6_PQ
+-  FILES:=$(LINUX_DIR)/lib/raid6/raid6_pq.ko
++  FILES:=$(LINUX_DIR)/lib/raid/raid6/raid6_pq.ko
+   AUTOLOAD:=$(call AutoProbe,raid6_pq)
+@@ -252,11 +252,4 @@
+   KCONFIG:=CONFIG_XOR_BLOCKS
+-ifneq ($(wildcard $(LINUX_DIR)/arch/$(LINUX_KARCH)/lib/xor-neon.ko),)
+-  FILES:= \
+-    $(LINUX_DIR)/crypto/xor.ko \
+-    $(LINUX_DIR)/arch/$(LINUX_KARCH)/lib/xor-neon.ko
+-  AUTOLOAD:=$(call AutoProbe,xor-neon xor)
+-else
+-  FILES:=$(LINUX_DIR)/crypto/xor.ko
++  FILES:=$(LINUX_DIR)/lib/raid/xor/xor.ko
+   AUTOLOAD:=$(call AutoProbe,xor)
+-endif
+ endef
