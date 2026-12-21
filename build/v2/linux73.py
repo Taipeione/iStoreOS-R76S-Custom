@@ -109,6 +109,12 @@ def stage(ow, rescue=False):
     generic = linux/'generic'
     rock = linux/'rockchip'
     change(rock/'Makefile','KERNEL_PATCHVER:=6.12','KERNEL_PATCHVER:=7.3')
+    # Correct ext4 metadata before embedding the root filesystem in disk images.
+    image_mk = ow/'include/image.mk'
+    change(image_mk, '\t\t$@ $(call mkfs_target_dir,$(1))/\nendef',
+           '\t\t$@ $(call mkfs_target_dir,$(1))/\n'
+           '\t@e2fsck -fy $@; status=$$$$?; [ $$$$status -le 1 ]\n'
+           '\t@e2fsck -fn $@\nendef')
     # Linux 7.3 removed this dtc check, so passing its old disable flag is fatal.
     change(ow/'include/image.mk', '  -Wno-graph_child_address \\'+'\n', '')
     (generic/'kernel-7.3').write_text('LINUX_VERSION-7.3 = .9\nLINUX_KERNEL_HASH-7.3.9 = '+PORT['sha256']+'\n')
