@@ -137,7 +137,7 @@ def inspect_root(root, phy="m"):
 
 def unpack_root(fs, part, root):
     if fs == "squashfs":
-        run(["unsquashfs","-no-progress","-d",root,part],check=True)
+        run(["unsquashfs","-no-progress","-excludes","-d",root,part,"dev"],check=True)
     else:
         run(["e2fsck","-fn",part],check=True)
         root.mkdir()
