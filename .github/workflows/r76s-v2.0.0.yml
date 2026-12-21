@@ -1192,7 +1192,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
           pattern: R76S-V2.0.0-*-${{ inputs.source_run_number || github.run_number }}
-          merge-multiple: true
+          merge-multiple: false
           path: ${{ runner.temp }}/source-artifacts
 
       - name: Assemble and verify static-only candidate bundle

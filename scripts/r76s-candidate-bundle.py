@@ -38,6 +38,7 @@ def find_cloud_release(root: Path) -> Path:
             continue
         if (
             info.get("version") == VERSION
+            and info.get("artifact_kind") is None
             and info.get("target") == "rockchip/armv8"
             and info.get("device") == "friendlyarm_nanopi-r76s"
             and any(p.name.endswith((".img", ".img.gz", ".img.xz", ".img.zst")) for p in info_path.parent.iterdir())
