@@ -118,7 +118,7 @@ def verify_fit(data, built):
     return hashlib.sha256(data).hexdigest()
 
 
-def inspect_root(root, phy="m"):
+def inspect_root(root, phy="m", builtin=()):
     modules, = (root/"lib/modules").iterdir()
     need(modules.name == VERSION, "module directory mismatch")
     drivers = set()
@@ -130,8 +130,9 @@ def inspect_root(root, phy="m"):
     need("r8169" in drivers, "missing r8169")
     need("gpio-button-hotplug" in drivers, "missing gpio-button-hotplug")
     need(("realtek" in drivers) == (phy=="m"), "wrong Realtek PHY packaging")
+    builtin_names = {Path(item).stem for item in builtin}
     for name in ("raid6_pq", "xor", "crc-ccitt", "crc16", "btrfs", "nf_conntrack_netlink"):
-        need(name in drivers, "missing " + name)
+        need(name in drivers or name in builtin_names, "missing " + name)
     return sorted(drivers)
 
 
@@ -201,7 +202,7 @@ def audit(ow, out, expected):
             part.write_bytes(raw[c:c+d])
             del raw
             unpack_root(fs, part, root)
-            findings[fs] = dict(boot_start=a,root_start=c,root_size=d,modules=inspect_root(root,phy),
+            findings[fs] = dict(boot_start=a,root_start=c,root_size=d,modules=inspect_root(root,phy,builtins),
                                 fit_sha256=digest,realtek_phy=phy,login=check_login(root,expected),
                                 revision=check_identity(root,meta),
                                 plugins=plugins.check_image(root, manifest.read_text()),

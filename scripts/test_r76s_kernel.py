@@ -96,6 +96,11 @@ class KernelTests(unittest.TestCase):
                     audit.inspect_root(Path(tmp))
                 (d/(name+".ko")).write_bytes(blob)
             self.assertEqual(audit.inspect_root(Path(tmp)), sorted(p.stem for p in d.iterdir()))
+            (d/"crc16.ko").unlink()
+            self.assertNotIn("crc16", audit.inspect_root(Path(tmp), builtin=["kernel/lib/crc/crc16.ko"]))
+            with self.assertRaisesRegex(ValueError, "missing crc16"):
+                audit.inspect_root(Path(tmp), builtin=[])
+            (d/"crc16.ko").write_bytes(blob)
             for legacy in (blob.replace(b"7.3.9",b"6.12.112"),blob.replace(b"\xb7",b"\x3e")):
                 (d/"other.ko").write_bytes(legacy)
                 with self.assertRaises(ValueError):
