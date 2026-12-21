@@ -109,6 +109,8 @@ def stage(ow, rescue=False):
     generic = linux/'generic'
     rock = linux/'rockchip'
     change(rock/'Makefile','KERNEL_PATCHVER:=6.12','KERNEL_PATCHVER:=7.3')
+    # Linux 7.3 removed this dtc check, so passing its old disable flag is fatal.
+    change(ow/'include/image.mk', '  -Wno-graph_child_address \\'+'\n', '')
     (generic/'kernel-7.3').write_text('LINUX_VERSION-7.3 = .9\nLINUX_KERNEL_HASH-7.3.9 = '+PORT['sha256']+'\n')
     for folder in (generic, rock/'armv8'):
         shutil.copyfile(folder/'config-6.12',folder/'config-7.3')
