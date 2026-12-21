@@ -113,7 +113,7 @@ def stage(ow, rescue=False):
     image_mk = ow/'include/image.mk'
     change(image_mk, '\t\t$@ $(call mkfs_target_dir,$(1))/\nendef',
            '\t\t$@ $(call mkfs_target_dir,$(1))/\n'
-           '\t@e2fsck -fy $@; status=$$$$?; [ $$$$status -le 1 ]\n'
+           '\t@e2fsck -fy $@; status=$$?; [ $$status -le 1 ]\n'
            '\t@e2fsck -fn $@\nendef')
     # Linux 7.3 removed this dtc check, so passing its old disable flag is fatal.
     change(ow/'include/image.mk', '  -Wno-graph_child_address \\'+'\n', '')
